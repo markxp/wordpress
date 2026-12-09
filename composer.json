@@ -1,18 +1,18 @@
 {
-    "name": "legispect/wordpress",
+    "name": "markxp/wordpress",
     "type": "project",
     "description": "A Wordpress project that uses composer for PHP package management. It aims to provide a observable, quick-to-deploy, easy to configure, environment-agnostic Wordpress project.",
-    "homepage": "https://www.legispect.com",
+    "homepage": "https://github.com/markxp/wordpress",
     "authors": [
         {
             "name": "Cheng Bo-Yan",
-            "email": "markxp@legispect.com"
+            "homepage": "https://github.com/markxp"
         },
-	{
-	    "name": "Antigravity agent"
-	}
+        {
+            "name": "Antigravity agent"
+        }
     ],
-    "license": "proprietary",
+    "license": "MIT",
     "keywords": [
         "bedrock",
         "composer",

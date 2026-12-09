@@ -1,4 +1,4 @@
-# Workspace Agent Standards (`legispect/wordpress`)
+# Workspace Agent Standards (`markxp/wordpress`)
 
 Repository-wide branching, rebase/merge, and pre-production verification invariants. Domain-specific Bedrock and custom plugin conventions live in `.agents/rules/` and `.agents/skills/`.
 
