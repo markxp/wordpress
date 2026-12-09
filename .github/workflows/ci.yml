@@ -330,7 +330,10 @@ jobs:
       - name: Install Nginx, MySQL client, and PHP-FPM for host SAPI tests
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq nginx-light mysql-client
+          sudo apt-get install -y -qq --no-upgrade nginx-light
+          if ! command -v mysql >/dev/null 2>&1; then
+            sudo apt-get install -y -qq --no-install-recommends mysql-client-core
+          fi
           if ! command -v php-fpm >/dev/null 2>&1 && ! command -v php-fpm8.5 >/dev/null 2>&1 && [[ ! -x /usr/sbin/php-fpm8.5 ]]; then
             sudo apt-get install -y -qq php8.5-fpm
           fi

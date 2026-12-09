@@ -212,7 +212,7 @@ def build_seed_options(site_url: str, db_version: str) -> list[tuple[str, str, s
     return [
         ("siteurl", f"{normalized_url}/wp", "on"),
         ("home", normalized_url, "on"),
-        ("blogname", "Legispect Pre-Production", "on"),
+        ("blogname", "WordPress Pre-Production", "on"),
         ("blogdescription", "Pre-Production Mock Database", "on"),
         ("users_can_register", "0", "on"),
         ("admin_email", "admin@example.com", "on"),
