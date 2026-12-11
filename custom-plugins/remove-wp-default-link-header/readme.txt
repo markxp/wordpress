@@ -3,7 +3,7 @@ Contributors: markxp
 Tags: header, cleanup, security, rest-api, shortlink
 Requires at least: 7.1
 Tested up to: 7.1
-Requires PHP: 8.4
+Requires PHP: 8.5
 Stable tag: 1.0.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
