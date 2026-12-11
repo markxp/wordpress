@@ -9,7 +9,7 @@
         }
     ],
     "require": {
-        "php": ">=8.4",
+        "php": ">=8.5",
         "firebase/php-jwt": "^7.0"
     },
     "require-dev": {

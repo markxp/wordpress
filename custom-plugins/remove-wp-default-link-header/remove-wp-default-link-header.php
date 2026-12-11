@@ -9,7 +9,7 @@
  * License: MIT
  * License URI: https://opensource.org/licenses/MIT
  * Requires at least: 7.1
- * Requires PHP: 8.4
+ * Requires PHP: 8.5
  *
  * @package RemoveWpDefaultLinkHeader
  */
