@@ -13,6 +13,10 @@ class OpcacheCheckTest extends TestCase
 {
     public function testSkippedWhenStatusUnavailableOrOpcacheDisabled(): void
     {
+        $notLoaded = (new OpcacheCheck(statusReader: static fn (): null => null))->check();
+        $this->assertSame(CheckStatus::Skipped, $notLoaded->status);
+        $this->assertSame('Zend OPcache extension is not loaded.', $notLoaded->reason);
+
         $unavailable = (new OpcacheCheck(statusReader: static fn (): false => false))->check();
         $this->assertSame(CheckStatus::Skipped, $unavailable->status);
 
@@ -103,5 +107,26 @@ class OpcacheCheckTest extends TestCase
     {
         $this->expectException(InvalidCheckConfigException::class);
         new OpcacheCheck(minHitRateWhenFull: 101.0);
+    }
+
+    public function testMissingOpcacheStatisticsSubarrayDefaultsCleanly(): void
+    {
+        $result = (new OpcacheCheck(
+            statusReader: static fn (): array => [
+                'opcache_enabled' => true,
+                'cache_full' => false,
+            ],
+        ))->check();
+
+        $this->assertSame(CheckStatus::Healthy, $result->status);
+        $this->assertSame(100.0, $result->metrics['hit_rate']);
+        $this->assertSame(0, $result->metrics['oom_restarts']);
+    }
+
+    public function testDefaultNativeStatusReaderExecutesWithoutError(): void
+    {
+        $result = (new OpcacheCheck())->check();
+
+        $this->assertTrue(in_array($result->status, [CheckStatus::Healthy, CheckStatus::Skipped], true));
     }
 }
