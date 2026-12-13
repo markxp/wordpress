@@ -71,4 +71,22 @@ class PhpMemoryLimitCheckTest extends TestCase
         $this->expectException(InvalidCheckConfigException::class);
         new PhpMemoryLimitCheck(0.85, -1);
     }
+
+    public function testUnrecognizedMemoryLimitStringsReturnSkipped(): void
+    {
+        foreach (['', '0', 'invalid', '128T'] as $badLimit) {
+            $this->assertSame(
+                CheckStatus::Skipped,
+                (new PhpMemoryLimitCheck(0.85, 1024, $badLimit))->check()->status,
+            );
+        }
+    }
+
+    public function testDefaultCurrentUsageReaderExecutesCleanly(): void
+    {
+        $result = (new PhpMemoryLimitCheck(0.99, null, '4G'))->check();
+
+        $this->assertSame(CheckStatus::Healthy, $result->status);
+        $this->assertGreaterThan(0, $result->metrics['usage_bytes']);
+    }
 }

@@ -52,6 +52,18 @@ class CgroupV2PathsTest extends TestCase
         $this->assertSame($sliceDir, CgroupV2Paths::resolve(null, $mount, $procFile));
     }
 
+    public function testSkipsCgroupV1LinesBeforeResolvingUnifiedV2Slice(): void
+    {
+        $mount = $this->tempDir . '/cgroup';
+        $sliceDir = $mount . '/user.slice/app.scope';
+        mkdir($sliceDir, 0755, true);
+
+        $procFile = $this->tempDir . '/proc_cgroup';
+        file_put_contents($procFile, "11:pids:/user.slice\n5:memory:/user.slice\n0::/user.slice/app.scope\n");
+
+        $this->assertSame($sliceDir, CgroupV2Paths::resolve(null, $mount, $procFile));
+    }
+
     public function testFallsBackToMountWhenSliceDirectoryDoesNotExist(): void
     {
         $mount = $this->tempDir . '/cgroup';

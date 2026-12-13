@@ -91,4 +91,43 @@ class TempStorageCheckTest extends TestCase
         $this->expectException(InvalidCheckConfigException::class);
         new TempStorageCheck($this->tempDir, -1);
     }
+
+    public function testDefaultSystemTempDirectoryWorks(): void
+    {
+        $result = (new TempStorageCheck())->check();
+
+        $this->assertSame(CheckStatus::Healthy, $result->status);
+    }
+
+    public function testInjectableFreeSpaceAndProbeWriterSeams(): void
+    {
+        $exactBoundary = (new TempStorageCheck(
+            $this->tempDir,
+            1024,
+            freeSpaceReader: static fn (string $dir): float => 1024.0,
+        ))->check();
+        $this->assertSame(CheckStatus::Healthy, $exactBoundary->status);
+        $this->assertSame(1024, $exactBoundary->metrics['free_bytes']);
+
+        $belowMinimum = (new TempStorageCheck(
+            $this->tempDir,
+            1024,
+            freeSpaceReader: static fn (string $dir): float => 1023.0,
+        ))->check();
+        $this->assertSame(CheckStatus::Unhealthy, $belowMinimum->status);
+
+        $unavailableFreeSpace = (new TempStorageCheck(
+            $this->tempDir,
+            1024,
+            freeSpaceReader: static fn (string $dir): false => false,
+        ))->check();
+        $this->assertSame(CheckStatus::Healthy, $unavailableFreeSpace->status);
+
+        $writeFailure = (new TempStorageCheck(
+            $this->tempDir,
+            0,
+            probeWriter: static fn (string $probeFile): bool => false,
+        ))->check();
+        $this->assertSame(CheckStatus::Unhealthy, $writeFailure->status);
+    }
 }
