@@ -104,6 +104,71 @@ WordPress requires canonical home and site URLs. In this repository, URL resolut
 
 ---
 
+## Container Health Check Modules (`health/`)
+
+The [`health/`](health/composer.json) directory provides a standalone, zero-dependency Composer PSR-4 library (`markxp/health-check`, `"type": "library"`) for **container-local Liveness and Readiness probes**, independent of both WordPress (`wp-load.php`) and the root WordPress runtime (`vendor/autoload.php`).
+
+* **Why an isolated `health/` Composer package instead of root `vendor/autoload.php`**: Root `vendor/autoload.php` eagerly executes `autoload.files` across all WordPress dependencies—including `open-telemetry/opentelemetry-auto-wordpress` and the OpenTelemetry SDK/gRPC transport—which hooks WordPress internals and initializes telemetry exporters on every probe tick. Keeping `markxp/health-check` out of root `require` lets deployments generate an isolated, classmap-authoritative autoloader (`health/vendor/autoload.php`) with zero runtime dependencies, running across **PHP-FPM**, **FrankenPHP**, **RoadRunner**, **Apache**, or CLI scripts.
+* **Non-cascading & Deployment-agnostic**: `health/` never queries MySQL, Cloud SQL, or Google Cloud Storage (avoiding cascading fleet restarts during transient downstream blips), and never reads global WordPress constants or environment variables directly. Every check module accepts pure typed constructor parameters with sensible defaults so each deployment can wire configuration (via WordPress constants, `.env`, `php-fpm.conf`, or container env vars) and compose Liveness vs. Readiness policies freely.
+
+### WordPress Container Signal Guide
+
+| Probe Intent | Signals to Check | Signals to Ignore (Normal in WordPress) |
+| :--- | :--- | :--- |
+| **Liveness** *(Restart only on permanent local corruption)* | • Scratch storage unwritable / `ENOSPC` (`TempStorageCheck`)<br>• Wedged OPcache restart while `cache_full` (`OpcacheCheck`) | • Transient upstream DB/GCS/OAuth errors<br>• Short CPU bursts during template/block rendering |
+| **Readiness** *(Shed new traffic with `503` while draining in-flight work)* | • Container working-set RAM near limit (`CgroupMemoryCheck`)<br>• Sustained CPU quota saturation (`CgroupCpuCheck`)<br>• PHP worker `memory_limit` pressure (`PhpMemoryLimitCheck`)<br>• Runtime-specific worker/queue checks added by your deployment | • High raw `memory.current` from Linux `inactive_file` page cache<br>• Pre-allocated OPcache SHM plateauing when `oom_restarts = 0`<br>• Cumulative historical counters (`max children reached`, `slow requests`) |
+
+### Available Modules
+
+| Class | Purpose | Constructor Defaults & Behavior |
+| :--- | :--- | :--- |
+| `Health\HealthEvaluator` | Evaluates any `iterable<Health\CheckInterface>` and returns a `Health\HealthReport` | `new HealthEvaluator(iterable $checks)` — `isPassing()` is `true` when no check returns `CheckStatus::Unhealthy` (`Skipped` passes). |
+| `Health\Checks\TempStorageCheck` | Verifies scratch directory write + unlink (e.g. PHP uploads, `wp_tempnam()`, `Imagick`) and optional free space | `(?string $directory = null, int $minFreeBytes = 0)` — defaults `$directory` to `sys_get_temp_dir()`. |
+| `Health\Checks\OpcacheCheck` | Detects wedged OPcache restarts (`restart_pending && cache_full`) or optional full-cache hit-rate degradation | `(bool $failOnCacheFull = false, float $minHitRateWhenFull = 95.0)` — returns `Skipped` if OPcache is disabled/restricted. |
+| `Health\Checks\PhpMemoryLimitCheck` | Measures per-process `memory_get_usage(true)` against PHP `memory_limit` | `(float $maxRatio = 0.85, ?int $currentUsageBytes = null, ?string $memoryLimitRaw = null)` — returns `Skipped` when `memory_limit` is `-1` or `$maxRatio = 0.0`. |
+| `Health\Checks\CgroupMemoryCheck` | Measures Linux cgroup v2 working-set RAM (`max(0, memory.current - inactive_file) / memory.max`) | `(float $maxRatio = 0.85, ?string $cgroupPath = null)` — resolves `/proc/self/cgroup` under `/sys/fs/cgroup` by default; returns `Skipped` on non-Linux hosts or `memory.max = "max"`. |
+| `Health\Checks\CgroupCpuCheck` | Measures zero-sleep Linux cgroup v2 CPU quota utilization across probe intervals (`cpu.stat` / `cpu.max`) | `(float $maxRatio = 0.90, int $minWindowMs = 100, ?string $cgroupPath = null, ?string $stateFile = null)` — uses atomic state persistence; returns `Skipped` on non-Linux hosts or `cpu.max = "max"`. |
+
+### Deployment Composition Example
+
+During container build (offline, zero network packages needed), generate an isolated authoritative autoloader for `health/`:
+
+```bash
+composer dump-autoload --working-dir=/var/www/html/health --no-dev --classmap-authoritative
+```
+
+Your deployment (e.g. an internal Nginx `:8081` FastCGI location, FrankenPHP worker route, or sidecar script) then decides how to resolve configuration and combine checks:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+require_once '/var/www/html/health/vendor/autoload.php';
+
+use Health\Checks\CgroupCpuCheck;
+use Health\Checks\CgroupMemoryCheck;
+use Health\Checks\OpcacheCheck;
+use Health\Checks\TempStorageCheck;
+use Health\HealthEvaluator;
+
+$evaluator = new HealthEvaluator([
+    new TempStorageCheck(),
+    new OpcacheCheck(),
+    new CgroupMemoryCheck(maxRatio: defined('HEALTH_MAX_MEMORY_RATIO') ? (float) HEALTH_MAX_MEMORY_RATIO : 0.85),
+    new CgroupCpuCheck(maxRatio: defined('HEALTH_MAX_CPU_RATIO') ? (float) HEALTH_MAX_CPU_RATIO : 0.90),
+]);
+
+$report = $evaluator->evaluate();
+
+header('Cache-Control: no-store, no-cache, must-revalidate');
+header('Content-Type: application/json');
+http_response_code($report->isPassing() ? 200 : 503);
+echo json_encode($report->toArray(), JSON_THROW_ON_ERROR);
+```
+
+---
+
 ## Developer Workflows
 
 ```bash

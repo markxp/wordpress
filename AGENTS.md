@@ -21,8 +21,8 @@ All changes follow a strict two-stage linear promotion pipeline: **`feature/*` â
 
 ## 2. Repository Scope Boundaries (`/deployment` vs `/.github` vs Core Source)
 
-* **Core Application Scope (`config/`, `web/`, `custom-plugins/`, `custom-themes/`, `composer.json`)**:
-  * This is the sole production deliverable of the repository (Bedrock configuration, WordPress core/third-party package wiring, custom plugins, and themes). Automated tests and strict engineering gates apply here.
+* **Core Application Scope (`config/`, `health/`, `web/`, `custom-plugins/`, `custom-themes/`, `composer.json`)**:
+  * This is the sole production deliverable of the repository (Bedrock configuration, container health check modules, WordPress core/third-party package wiring, custom plugins, and themes). Automated tests and strict engineering gates apply here.
 * **`/deployment` â€” Reference Example & Integration Guideline Only**:
   * `/deployment` is **NOT** tied to any real production deployment infrastructure or architecture.
   * Treat it strictly as a user-facing reference example demonstrating how to run this repository with OpenTelemetry observability, media offloading (`wp-stateless`), web-server endpoint hardening, external `WP_CRON` triggering, file permissions, and health-probe patterns.
