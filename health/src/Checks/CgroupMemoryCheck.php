@@ -13,31 +13,35 @@ final class CgroupMemoryCheck implements CheckInterface
 {
     public const NAME = 'cgroup_memory';
 
+    private readonly float $maxRatio;
+
     private readonly string $cgroupPath;
 
     public function __construct(
-        private readonly float $maxRatio = 0.85,
+        ?float $maxRatio = null,
         ?string $cgroupPath = null,
     ) {
-        if (!is_finite($maxRatio) || ($maxRatio !== 0.0 && ($maxRatio <= 0.0 || $maxRatio > 1.0))) {
-            throw new InvalidCheckConfigException('maxRatio must be 0.0 (disabled) or in (0.0, 1.0].');
+        $ratio = $maxRatio ?? 0.85;
+        if (!is_finite($ratio) || $ratio <= 0.0 || $ratio > 1.0) {
+            throw new InvalidCheckConfigException('maxRatio must be in (0.0, 1.0].');
         }
 
+        $this->maxRatio = $ratio;
         $this->cgroupPath = CgroupV2Paths::resolve($cgroupPath);
+
+        $maxFile = $this->cgroupPath . '/memory.max';
+        $currentFile = $this->cgroupPath . '/memory.current';
+        if (!is_file($maxFile) || !is_readable($maxFile) || !is_file($currentFile) || !is_readable($currentFile)) {
+            throw new InvalidCheckConfigException(
+                sprintf('Cgroup v2 memory controller files (memory.max, memory.current) are missing or unreadable in "%s".', $this->cgroupPath),
+            );
+        }
     }
 
     public function check(): CheckResult
     {
-        if ($this->maxRatio === 0.0) {
-            return CheckResult::skipped(self::NAME, 'Check disabled via maxRatio=0.');
-        }
-
         $maxFile = $this->cgroupPath . '/memory.max';
         $currentFile = $this->cgroupPath . '/memory.current';
-
-        if (!is_file($maxFile) || !is_readable($maxFile) || !is_file($currentFile) || !is_readable($currentFile)) {
-            return CheckResult::skipped(self::NAME, 'Linux cgroup v2 memory files are unavailable.');
-        }
 
         $maxRaw = trim((string) @file_get_contents($maxFile));
         if ($maxRaw === 'max') {
@@ -46,7 +50,9 @@ final class CgroupMemoryCheck implements CheckInterface
 
         $currentRaw = trim((string) @file_get_contents($currentFile));
         if (!ctype_digit($maxRaw) || !ctype_digit($currentRaw) || (int) $maxRaw <= 0) {
-            return CheckResult::skipped(self::NAME, 'Unrecognized cgroup v2 memory file format.');
+            throw new InvalidCheckConfigException(
+                sprintf('Malformed cgroup v2 memory values in "%s".', $this->cgroupPath),
+            );
         }
 
         $inactiveFileBytes = 0;

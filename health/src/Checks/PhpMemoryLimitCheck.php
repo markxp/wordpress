@@ -12,42 +12,58 @@ final class PhpMemoryLimitCheck implements CheckInterface
 {
     public const NAME = 'php_memory_limit';
 
+    private readonly float $maxRatio;
+
+    private readonly int $limitBytes;
+
     public function __construct(
-        private readonly float $maxRatio = 0.85,
+        ?float $maxRatio = null,
         private readonly ?int $currentUsageBytes = null,
-        private readonly ?string $memoryLimitRaw = null,
+        ?string $memoryLimitRaw = null,
     ) {
-        if (!is_finite($maxRatio) || ($maxRatio !== 0.0 && ($maxRatio <= 0.0 || $maxRatio > 1.0))) {
-            throw new InvalidCheckConfigException('maxRatio must be 0.0 (disabled) or in (0.0, 1.0].');
+        $ratio = $maxRatio ?? 0.85;
+        if (!is_finite($ratio) || $ratio <= 0.0 || $ratio > 1.0) {
+            throw new InvalidCheckConfigException('maxRatio must be in (0.0, 1.0].');
         }
 
         if ($currentUsageBytes !== null && $currentUsageBytes < 0) {
             throw new InvalidCheckConfigException('currentUsageBytes must be >= 0.');
         }
+
+        $rawLimit = $memoryLimitRaw ?? (string) ini_get('memory_limit');
+        if ($rawLimit === '' || $rawLimit !== trim($rawLimit)) {
+            throw new InvalidCheckConfigException(
+                sprintf('Invalid PHP memory_limit "%s": expected "-1" or a positive integer with optional K/M/G suffix.', $rawLimit),
+            );
+        }
+
+        if ($rawLimit === '-1') {
+            $this->limitBytes = -1;
+        } else {
+            $parsed = self::parseBytes($rawLimit);
+            if ($parsed === null || $parsed <= 0) {
+                throw new InvalidCheckConfigException(
+                    sprintf('Invalid PHP memory_limit "%s": expected "-1" or a positive integer with optional K/M/G suffix.', $rawLimit),
+                );
+            }
+            $this->limitBytes = $parsed;
+        }
+
+        $this->maxRatio = $ratio;
     }
 
     public function check(): CheckResult
     {
-        if ($this->maxRatio === 0.0) {
-            return CheckResult::skipped(self::NAME, 'Check disabled via maxRatio=0.');
-        }
-
-        $rawLimit = trim($this->memoryLimitRaw ?? (string) ini_get('memory_limit'));
-        if ($rawLimit === '' || $rawLimit === '-1') {
+        if ($this->limitBytes === -1) {
             return CheckResult::skipped(self::NAME, 'PHP memory_limit is unlimited (-1).');
         }
 
-        $limitBytes = self::parseBytes($rawLimit);
-        if ($limitBytes === null || $limitBytes <= 0) {
-            return CheckResult::skipped(self::NAME, sprintf('Unrecognized PHP memory_limit "%s".', $rawLimit));
-        }
-
         $usage = $this->currentUsageBytes ?? memory_get_usage(true);
-        $ratio = $usage / $limitBytes;
+        $ratio = $usage / $this->limitBytes;
 
         $metrics = [
             'usage_bytes' => $usage,
-            'limit_bytes' => $limitBytes,
+            'limit_bytes' => $this->limitBytes,
             'usage_ratio' => round($ratio, 4),
             'max_ratio' => $this->maxRatio,
         ];
@@ -65,7 +81,7 @@ final class PhpMemoryLimitCheck implements CheckInterface
 
     private static function parseBytes(string $raw): ?int
     {
-        if (preg_match('/^(\d+)\s*([KMG])?$/i', trim($raw), $matches) !== 1) {
+        if (preg_match('/^(\d+)([KMG])?$/i', $raw, $matches) !== 1) {
             return null;
         }
 
