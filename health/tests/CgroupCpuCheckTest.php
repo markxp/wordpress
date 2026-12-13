@@ -98,6 +98,13 @@ class CgroupCpuCheckTest extends TestCase
         $this->assertSame(0.4, $healthySample->metrics['usage_ratio']);
         $this->assertFalse($healthySample->metrics['cached']);
 
+        // +30ms inside minWindowMs after Healthy => reuses cached Healthy ratio (0.40)
+        $nowNs = 2_030_000_000;
+        $cachedHealthy = $check->check();
+        $this->assertSame(CheckStatus::Healthy, $cachedHealthy->status);
+        $this->assertTrue($cachedHealthy->metrics['cached']);
+        $this->assertSame(0.4, $cachedHealthy->metrics['usage_ratio']);
+
         // +1000ms with 950_000 usec CPU => 0.95 ratio >= 0.90 -> Unhealthy
         $nowNs = 3_000_000_000;
         file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 2350000\n");
@@ -147,5 +154,80 @@ class CgroupCpuCheckTest extends TestCase
 
         $this->expectException(InvalidCheckConfigException::class);
         new CgroupCpuCheck(0.90, 100, $this->cgroupDir, '   ');
+    }
+
+    public function testMalformedCpuMaxAndMissingUsageUsecReturnSkipped(): void
+    {
+        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 1000\n");
+
+        foreach (["invalid\n", "100000\n", "0 100000\n", "100000 0\n"] as $badCpuMax) {
+            file_put_contents($this->cgroupDir . '/cpu.max', $badCpuMax);
+            $this->assertSame(
+                CheckStatus::Skipped,
+                (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check()->status,
+            );
+        }
+
+        file_put_contents($this->cgroupDir . '/cpu.max', "100000 100000\n");
+        file_put_contents($this->cgroupDir . '/cpu.stat', "nr_periods 10\n");
+        $this->assertSame(
+            CheckStatus::Skipped,
+            (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check()->status,
+        );
+    }
+
+    public function testClockRollbackAndCounterRegressionResetBaselineCleanly(): void
+    {
+        file_put_contents($this->cgroupDir . '/cpu.max', "100000 100000\n");
+        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 1000000\n");
+
+        $nowNs = 2_000_000_000;
+        $check = new CgroupCpuCheck(
+            0.90,
+            100,
+            $this->cgroupDir,
+            $this->stateFile,
+            static function () use (&$nowNs): int {
+                return $nowNs;
+            },
+        );
+
+        $initial = $check->check();
+        $this->assertSame(CheckStatus::Healthy, $initial->status);
+
+        // Clock rollback ($nowNs <= prev['time_ns']) resets baseline cleanly
+        $nowNs = 1_500_000_000;
+        $rollback = $check->check();
+        $this->assertSame(CheckStatus::Healthy, $rollback->status);
+        $this->assertSame('Initial CPU baseline sample recorded.', $rollback->reason);
+
+        // Counter regression (usage_usec < prev['usage_usec']) resets baseline cleanly
+        $nowNs = 2_500_000_000;
+        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 200000\n");
+        $counterReset = $check->check();
+        $this->assertSame(CheckStatus::Healthy, $counterReset->status);
+        $this->assertSame('Initial CPU baseline sample recorded.', $counterReset->reason);
+    }
+
+    public function testMalformedStatePayloadsAndDefaultStateFileAreHandledCleanly(): void
+    {
+        file_put_contents($this->cgroupDir . '/cpu.max', "100000 100000\n");
+        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 500000\n");
+
+        foreach (['', '{"time_ns":"bad","usage_usec":10}', '{"time_ns":100,"usage_usec":10,"last_ratio":"bad"}'] as $badState) {
+            file_put_contents($this->stateFile, $badState);
+            $result = (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check();
+            $this->assertSame(CheckStatus::Healthy, $result->status);
+            $this->assertSame('Initial CPU baseline sample recorded.', $result->reason);
+        }
+
+        $defaultStatePath = sys_get_temp_dir() . '/.health-cgroup-cpu-' . substr(hash('sha256', $this->cgroupDir), 0, 12) . '.state';
+        try {
+            $defaultResult = (new CgroupCpuCheck(0.90, 100, $this->cgroupDir))->check();
+            $this->assertSame(CheckStatus::Healthy, $defaultResult->status);
+            $this->assertFileExists($defaultStatePath);
+        } finally {
+            @unlink($defaultStatePath);
+        }
     }
 }

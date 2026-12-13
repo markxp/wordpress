@@ -99,4 +99,45 @@ class CgroupMemoryCheckTest extends TestCase
         $this->expectException(InvalidCheckConfigException::class);
         new CgroupMemoryCheck(-0.1, $this->cgroupDir);
     }
+
+    public function testMalformedOrZeroMemoryFilesReturnSkipped(): void
+    {
+        file_put_contents($this->cgroupDir . '/memory.max', "0\n");
+        file_put_contents($this->cgroupDir . '/memory.current', "500\n");
+        $this->assertSame(
+            CheckStatus::Skipped,
+            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
+        );
+
+        file_put_contents($this->cgroupDir . '/memory.max', "corrupt\n");
+        $this->assertSame(
+            CheckStatus::Skipped,
+            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
+        );
+
+        file_put_contents($this->cgroupDir . '/memory.max', "1000\n");
+        file_put_contents($this->cgroupDir . '/memory.current', "-5\n");
+        $this->assertSame(
+            CheckStatus::Skipped,
+            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
+        );
+
+        file_put_contents($this->cgroupDir . '/memory.current', "abc\n");
+        $this->assertSame(
+            CheckStatus::Skipped,
+            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
+        );
+    }
+
+    public function testWorksWhenOptionalMemoryStatFileIsAbsent(): void
+    {
+        file_put_contents($this->cgroupDir . '/memory.max', "1000\n");
+        file_put_contents($this->cgroupDir . '/memory.current', "400\n");
+
+        $result = (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check();
+
+        $this->assertSame(CheckStatus::Healthy, $result->status);
+        $this->assertSame(0, $result->metrics['inactive_file_bytes']);
+        $this->assertSame(400, $result->metrics['working_set_bytes']);
+    }
 }

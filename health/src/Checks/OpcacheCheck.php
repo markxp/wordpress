@@ -25,13 +25,13 @@ final class OpcacheCheck implements CheckInterface
 
     public function check(): CheckResult
     {
-        if ($this->statusReader === null && !function_exists('opcache_get_status')) {
-            return CheckResult::skipped(self::NAME, 'Zend OPcache extension is not loaded.');
-        }
-
         $status = $this->statusReader !== null
             ? ($this->statusReader)()
-            : @opcache_get_status(false);
+            : (function_exists('opcache_get_status') ? @opcache_get_status(false) : null);
+
+        if ($status === null) {
+            return CheckResult::skipped(self::NAME, 'Zend OPcache extension is not loaded.');
+        }
 
         if (!is_array($status) || empty($status['opcache_enabled'])) {
             return CheckResult::skipped(self::NAME, 'Zend OPcache is disabled or status inspection is restricted.');
