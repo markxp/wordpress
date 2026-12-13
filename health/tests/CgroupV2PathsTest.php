@@ -27,20 +27,37 @@ class CgroupV2PathsTest extends TestCase
         parent::tearDown();
     }
 
-    public function testExplicitCgroupPathIsNormalizedAndReturned(): void
+    public function testExplicitExistingCgroupPathIsNormalizedAndReturned(): void
     {
-        $this->assertSame('/custom/cgroup', CgroupV2Paths::resolve(' /custom/cgroup/ '));
-        $this->assertSame('/', CgroupV2Paths::resolve('/'));
+        $custom = $this->tempDir . '/custom-cgroup';
+        mkdir($custom, 0755, true);
+
+        $this->assertSame($custom, CgroupV2Paths::resolve($custom . '/'));
     }
 
-    public function testEmptyExplicitCgroupPathThrowsException(): void
+    public function testInvalidOrMissingExplicitCgroupPathPanics(): void
     {
-        $this->expectException(InvalidCheckConfigException::class);
+        $invalidPaths = [
+            '',
+            '   ',
+            'relative/path',
+            ' ' . $this->tempDir,
+            $this->tempDir . '/../escape',
+            $this->tempDir . '/does-not-exist',
+        ];
 
-        CgroupV2Paths::resolve('   ');
+        foreach ($invalidPaths as $badPath) {
+            try {
+                CgroupV2Paths::resolve($badPath);
+                $this->fail(sprintf('Expected InvalidCheckConfigException for explicit cgroupPath "%s".', $badPath));
+            } catch (InvalidCheckConfigException) {
+            }
+        }
+
+        $this->assertTrue(true);
     }
 
-    public function testResolvesProcSelfCgroupSliceWhenDirectoryExists(): void
+    public function testResolvesProcSelfCgroupUnifiedV2SliceAndRoot(): void
     {
         $mount = $this->tempDir . '/cgroup';
         $sliceDir = $mount . '/user.slice/app.scope';
@@ -48,47 +65,54 @@ class CgroupV2PathsTest extends TestCase
 
         $procFile = $this->tempDir . '/proc_cgroup';
         file_put_contents($procFile, "0::/user.slice/app.scope\n");
-
         $this->assertSame($sliceDir, CgroupV2Paths::resolve(null, $mount, $procFile));
+
+        $rootProc = $this->tempDir . '/root_cgroup';
+        file_put_contents($rootProc, "0::/\n");
+        $this->assertSame($mount, CgroupV2Paths::resolve(null, $mount, $rootProc));
     }
 
-    public function testSkipsCgroupV1LinesBeforeResolvingUnifiedV2Slice(): void
+    public function testPanicsOnCgroupV1HybridMissingOrInvalidSlice(): void
     {
         $mount = $this->tempDir . '/cgroup';
         $sliceDir = $mount . '/user.slice/app.scope';
         mkdir($sliceDir, 0755, true);
 
-        $procFile = $this->tempDir . '/proc_cgroup';
-        file_put_contents($procFile, "11:pids:/user.slice\n5:memory:/user.slice\n0::/user.slice/app.scope\n");
+        $hybridProc = $this->tempDir . '/hybrid_cgroup';
+        file_put_contents($hybridProc, "11:pids:/user.slice\n0::/user.slice/app.scope\n");
 
-        $this->assertSame($sliceDir, CgroupV2Paths::resolve(null, $mount, $procFile));
-    }
+        $v1OnlyProc = $this->tempDir . '/v1_cgroup';
+        file_put_contents($v1OnlyProc, "5:memory:/foo\n");
 
-    public function testFallsBackToMountWhenSliceDirectoryDoesNotExist(): void
-    {
-        $mount = $this->tempDir . '/cgroup';
-        mkdir($mount, 0755, true);
-
-        $procFile = $this->tempDir . '/proc_cgroup';
-        file_put_contents($procFile, "0::/kubepods.slice/pod123\n");
-
-        $this->assertSame($mount, CgroupV2Paths::resolve(null, $mount, $procFile));
-    }
-
-    public function testFallsBackToMountForRootSliceOrTraversalOrMissingProcFile(): void
-    {
-        $mount = $this->tempDir . '/cgroup';
-        mkdir($mount, 0755, true);
-
-        $rootProc = $this->tempDir . '/root_cgroup';
-        file_put_contents($rootProc, "0::/\n");
-        $this->assertSame($mount, CgroupV2Paths::resolve(null, $mount, $rootProc));
+        $missingSliceProc = $this->tempDir . '/missing_slice_cgroup';
+        file_put_contents($missingSliceProc, "0::/kubepods.slice/missing\n");
 
         $traversalProc = $this->tempDir . '/traversal_cgroup';
         file_put_contents($traversalProc, "0::/../escape\n");
-        $this->assertSame($mount, CgroupV2Paths::resolve(null, $mount, $traversalProc));
 
-        $this->assertSame($mount, CgroupV2Paths::resolve(null, $mount, $this->tempDir . '/missing'));
+        $emptyProc = $this->tempDir . '/empty_cgroup';
+        file_put_contents($emptyProc, "\n");
+
+        $cases = [
+            [$mount, $hybridProc],
+            [$mount, $v1OnlyProc],
+            [$mount, $missingSliceProc],
+            [$mount, $traversalProc],
+            [$mount, $emptyProc],
+            [$mount, $this->tempDir . '/missing-proc-file'],
+            [$this->tempDir . '/missing-mount', $hybridProc],
+            ['relative/mount', $hybridProc],
+        ];
+
+        foreach ($cases as [$testMount, $testProc]) {
+            try {
+                CgroupV2Paths::resolve(null, $testMount, $testProc);
+                $this->fail(sprintf('Expected InvalidCheckConfigException for mount="%s", proc="%s".', $testMount, $testProc));
+            } catch (InvalidCheckConfigException) {
+            }
+        }
+
+        $this->assertTrue(true);
     }
 
     private function removeDirectory(string $dir): void

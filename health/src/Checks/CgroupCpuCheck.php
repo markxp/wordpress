@@ -14,33 +14,56 @@ final class CgroupCpuCheck implements CheckInterface
 {
     public const NAME = 'cgroup_cpu';
 
+    private readonly float $maxRatio;
+
+    private readonly int $minWindowMs;
+
     private readonly string $cgroupPath;
 
     private readonly string $stateFile;
 
     public function __construct(
-        private readonly float $maxRatio = 0.90,
-        private readonly int $minWindowMs = 100,
+        ?float $maxRatio = null,
+        ?int $minWindowMs = null,
         ?string $cgroupPath = null,
         ?string $stateFile = null,
         private readonly ?Closure $monotonicClockNs = null,
     ) {
-        if (!is_finite($maxRatio) || ($maxRatio !== 0.0 && ($maxRatio <= 0.0 || $maxRatio > 1.0))) {
-            throw new InvalidCheckConfigException('maxRatio must be 0.0 (disabled) or in (0.0, 1.0].');
+        $ratio = $maxRatio ?? 0.90;
+        if (!is_finite($ratio) || $ratio <= 0.0 || $ratio > 1.0) {
+            throw new InvalidCheckConfigException('maxRatio must be in (0.0, 1.0].');
         }
 
-        if ($minWindowMs < 1) {
+        $windowMs = $minWindowMs ?? 100;
+        if ($windowMs < 1) {
             throw new InvalidCheckConfigException('minWindowMs must be >= 1.');
         }
 
+        $this->maxRatio = $ratio;
+        $this->minWindowMs = $windowMs;
         $this->cgroupPath = CgroupV2Paths::resolve($cgroupPath);
 
+        $cpuMaxFile = $this->cgroupPath . '/cpu.max';
+        $cpuStatFile = $this->cgroupPath . '/cpu.stat';
+        if (!is_file($cpuMaxFile) || !is_readable($cpuMaxFile) || !is_file($cpuStatFile) || !is_readable($cpuStatFile)) {
+            throw new InvalidCheckConfigException(
+                sprintf('Cgroup v2 cpu controller files (cpu.max, cpu.stat) are missing or unreadable in "%s".', $this->cgroupPath),
+            );
+        }
+
         if ($stateFile !== null) {
-            $trimmedState = trim($stateFile);
-            if ($trimmedState === '') {
-                throw new InvalidCheckConfigException('stateFile must not be empty.');
+            if (
+                $stateFile === ''
+                || $stateFile !== trim($stateFile)
+                || !str_starts_with($stateFile, '/')
+                || str_contains($stateFile, "\0")
+                || preg_match('#(?:^|/)\.\.(?:/|$)#', $stateFile) === 1
+                || is_dir($stateFile)
+                || !is_dir(dirname($stateFile))
+            ) {
+                throw new InvalidCheckConfigException(sprintf('Invalid stateFile "%s".', $stateFile));
             }
-            $this->stateFile = $trimmedState;
+            $this->stateFile = $stateFile;
         } else {
             $tmp = rtrim(sys_get_temp_dir(), '/');
             $tmpDir = $tmp !== '' ? $tmp : '/tmp';
@@ -50,38 +73,34 @@ final class CgroupCpuCheck implements CheckInterface
 
     public function check(): CheckResult
     {
-        if ($this->maxRatio === 0.0) {
-            return CheckResult::skipped(self::NAME, 'Check disabled via maxRatio=0.');
-        }
-
         $cpuMaxFile = $this->cgroupPath . '/cpu.max';
         $cpuStatFile = $this->cgroupPath . '/cpu.stat';
 
-        if (!is_file($cpuMaxFile) || !is_readable($cpuMaxFile) || !is_file($cpuStatFile) || !is_readable($cpuStatFile)) {
-            return CheckResult::skipped(self::NAME, 'Linux cgroup v2 cpu files are unavailable.');
-        }
-
         $cpuMaxRaw = trim((string) @file_get_contents($cpuMaxFile));
         $parts = preg_split('/\s+/', $cpuMaxRaw) ?: [];
-        if (($parts[0] ?? '') === 'max') {
+        if (count($parts) !== 2 || !ctype_digit($parts[1]) || (int) $parts[1] <= 0) {
+            throw new InvalidCheckConfigException(
+                sprintf('Malformed cgroup v2 cpu.max "%s" in "%s".', $cpuMaxRaw, $this->cgroupPath),
+            );
+        }
+
+        if ($parts[0] === 'max') {
             return CheckResult::skipped(self::NAME, 'Container cpu.max quota is unlimited (max).');
         }
 
-        if (
-            count($parts) < 2
-            || !ctype_digit($parts[0])
-            || !ctype_digit($parts[1])
-            || (int) $parts[0] <= 0
-            || (int) $parts[1] <= 0
-        ) {
-            return CheckResult::skipped(self::NAME, 'Unrecognized cgroup v2 cpu.max format.');
+        if (!ctype_digit($parts[0]) || (int) $parts[0] <= 0) {
+            throw new InvalidCheckConfigException(
+                sprintf('Malformed cgroup v2 cpu.max "%s" in "%s".', $cpuMaxRaw, $this->cgroupPath),
+            );
         }
 
         $effectiveCores = ((int) $parts[0]) / ((int) $parts[1]);
 
         $cpuStatRaw = (string) @file_get_contents($cpuStatFile);
         if (preg_match('/^usage_usec\s+(\d+)$/m', $cpuStatRaw, $matches) !== 1) {
-            return CheckResult::skipped(self::NAME, 'usage_usec metric not found in cpu.stat.');
+            throw new InvalidCheckConfigException(
+                sprintf('Missing usage_usec in cgroup v2 cpu.stat in "%s".', $this->cgroupPath),
+            );
         }
 
         $usageUsec = (int) $matches[1];

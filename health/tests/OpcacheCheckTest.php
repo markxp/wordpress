@@ -103,10 +103,17 @@ class OpcacheCheckTest extends TestCase
         $this->assertSame(CheckStatus::Unhealthy, $fullLowHitStrict->check()->status);
     }
 
-    public function testRejectsOutOfBoundsHitRate(): void
+    public function testPanicsOnInvalidHitRateOrInvalidStatusReaderReturn(): void
     {
+        try {
+            new OpcacheCheck(minHitRateWhenFull: 101.0);
+            $this->fail('Expected InvalidCheckConfigException for minHitRateWhenFull > 100.0.');
+        } catch (InvalidCheckConfigException) {
+        }
+
+        $badReaderCheck = new OpcacheCheck(statusReader: static fn (): string => 'invalid');
         $this->expectException(InvalidCheckConfigException::class);
-        new OpcacheCheck(minHitRateWhenFull: 101.0);
+        $badReaderCheck->check();
     }
 
     public function testMissingOpcacheStatisticsSubarrayDefaultsCleanly(): void

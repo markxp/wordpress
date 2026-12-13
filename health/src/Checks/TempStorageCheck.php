@@ -15,24 +15,35 @@ final class TempStorageCheck implements CheckInterface
 
     private readonly string $directory;
 
+    private readonly int $minFreeBytes;
+
     public function __construct(
         ?string $directory = null,
-        private readonly int $minFreeBytes = 0,
+        ?int $minFreeBytes = null,
         private readonly ?Closure $freeSpaceReader = null,
         private readonly ?Closure $probeWriter = null,
     ) {
         $dir = $directory ?? sys_get_temp_dir();
-        $trimmed = trim($dir);
-        if ($trimmed === '') {
-            throw new InvalidCheckConfigException('Temporary directory path must not be empty.');
+        if (
+            $dir === ''
+            || $dir !== trim($dir)
+            || !str_starts_with($dir, '/')
+            || str_contains($dir, "\0")
+            || preg_match('#(?:^|/)\.\.(?:/|$)#', $dir) === 1
+        ) {
+            throw new InvalidCheckConfigException(
+                sprintf('Invalid temporary directory "%s": expected a normalized absolute path without "..".', $dir),
+            );
         }
 
-        if ($minFreeBytes < 0) {
+        $minBytes = $minFreeBytes ?? 0;
+        if ($minBytes < 0) {
             throw new InvalidCheckConfigException('minFreeBytes must be >= 0.');
         }
 
-        $normalized = rtrim($trimmed, '/');
+        $normalized = rtrim($dir, '/');
         $this->directory = $normalized !== '' ? $normalized : '/';
+        $this->minFreeBytes = $minBytes;
     }
 
     public function check(): CheckResult
