@@ -114,7 +114,7 @@ jobs:
                 PLUGIN_SAPI="true"
                 WORDPRESS_SAPI="true"
                 ;;
-              pint.json | phpunit.xml.dist | tests/Config/* | tests/bootstrap.php | tests/TestCase.php)
+              pint.json | phpunit.xml.dist | health/* | tests/Config/* | tests/bootstrap.php | tests/TestCase.php)
                 CODE="true"
                 ;;
               bin/test-host-sapi.sh | phpunit.sapi.xml.dist | tests/fixtures/*)
@@ -185,7 +185,7 @@ jobs:
         run: |
           shopt -s nullglob
           composer validate --strict
-          for dir in custom-plugins/*/ custom-themes/*/; do
+          for dir in health/ custom-plugins/*/ custom-themes/*/; do
             if [[ -f "${dir}composer.json" ]]; then
               composer validate --strict --working-dir="$dir"
             fi

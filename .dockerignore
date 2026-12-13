@@ -25,6 +25,10 @@ AGENTS.md
 .vscode/
 .phpunit.cache/
 .phpunit.result.cache
+health/vendor/
+health/.phpunit.cache/
+health/tests/
+health/phpunit.xml.dist
 __pycache__/
 docs/
 tests/

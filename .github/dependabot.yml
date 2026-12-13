@@ -17,6 +17,7 @@ updates:
   # Maintain dependencies for custom plugins
   - package-ecosystem: "composer"
     directories:
+      - "/health"
       - "/custom-plugins/*"
     target-branch: "release-candidate"
     schedule:
