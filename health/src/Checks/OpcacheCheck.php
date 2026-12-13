@@ -13,14 +13,22 @@ final class OpcacheCheck implements CheckInterface
 {
     public const NAME = 'opcache';
 
+    private readonly bool $failOnCacheFull;
+
+    private readonly float $minHitRateWhenFull;
+
     public function __construct(
-        private readonly bool $failOnCacheFull = false,
-        private readonly float $minHitRateWhenFull = 95.0,
+        ?bool $failOnCacheFull = null,
+        ?float $minHitRateWhenFull = null,
         private readonly ?Closure $statusReader = null,
     ) {
-        if (!is_finite($minHitRateWhenFull) || $minHitRateWhenFull < 0.0 || $minHitRateWhenFull > 100.0) {
+        $minHit = $minHitRateWhenFull ?? 95.0;
+        if (!is_finite($minHit) || $minHit < 0.0 || $minHit > 100.0) {
             throw new InvalidCheckConfigException('minHitRateWhenFull must be between 0.0 and 100.0.');
         }
+
+        $this->failOnCacheFull = $failOnCacheFull ?? false;
+        $this->minHitRateWhenFull = $minHit;
     }
 
     public function check(): CheckResult
@@ -31,6 +39,10 @@ final class OpcacheCheck implements CheckInterface
 
         if ($status === null) {
             return CheckResult::skipped(self::NAME, 'Zend OPcache extension is not loaded.');
+        }
+
+        if ($status !== false && !is_array($status)) {
+            throw new InvalidCheckConfigException('Opcache statusReader must return array, false, or null.');
         }
 
         if (!is_array($status) || empty($status['opcache_enabled'])) {

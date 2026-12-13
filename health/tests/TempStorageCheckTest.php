@@ -80,14 +80,16 @@ class TempStorageCheckTest extends TestCase
         $this->assertSame(CheckStatus::Unhealthy, $unhealthy->status);
     }
 
-    public function testRejectsEmptyDirectoryOrNegativeMinFreeBytes(): void
+    public function testPanicsOnInvalidDirectoryOrNegativeMinFreeBytes(): void
     {
-        $this->expectException(InvalidCheckConfigException::class);
-        new TempStorageCheck('   ');
-    }
+        foreach (['', '   ', 'relative/dir', ' ' . $this->tempDir, $this->tempDir . '/../escape'] as $badDir) {
+            try {
+                new TempStorageCheck($badDir);
+                $this->fail(sprintf('Expected InvalidCheckConfigException for directory="%s".', $badDir));
+            } catch (InvalidCheckConfigException) {
+            }
+        }
 
-    public function testRejectsNegativeMinFreeBytes(): void
-    {
         $this->expectException(InvalidCheckConfigException::class);
         new TempStorageCheck($this->tempDir, -1);
     }

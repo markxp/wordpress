@@ -40,32 +40,19 @@ class CgroupCpuCheckTest extends TestCase
         parent::tearDown();
     }
 
-    public function testSkippedWhenFilesAbsentOrUnlimitedOrDisabled(): void
+    public function testSkippedWhenCpuMaxIsUnlimited(): void
     {
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check()->status,
-        );
+        $this->seedCpuFiles("max 100000\n", "usage_usec 1000\n");
 
-        file_put_contents($this->cgroupDir . '/cpu.max', "max 100000\n");
-        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 1000\n");
+        $result = (new CgroupCpuCheck(null, null, $this->cgroupDir, $this->stateFile))->check();
 
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check()->status,
-        );
-
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupCpuCheck(0.0, 100, $this->cgroupDir, $this->stateFile))->check()->status,
-        );
+        $this->assertSame(CheckStatus::Skipped, $result->status);
     }
 
     public function testSlidingWindowAndMinWindowCachingLifecycle(): void
     {
         // 1.0 effective core (100000 quota per 100000 period)
-        file_put_contents($this->cgroupDir . '/cpu.max', "100000 100000\n");
-        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 1000000\n");
+        $this->seedCpuFiles("100000 100000\n", "usage_usec 1000000\n");
 
         $nowNs = 1_000_000_000;
         $check = new CgroupCpuCheck(
@@ -126,60 +113,9 @@ class CgroupCpuCheckTest extends TestCase
         $this->assertSame(0.1, $recovered->metrics['usage_ratio']);
     }
 
-    public function testCorruptedStateFileResetsBaselineCleanly(): void
-    {
-        file_put_contents($this->cgroupDir . '/cpu.max', "200000 100000\n");
-        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 500000\n");
-        file_put_contents($this->stateFile, '{not-valid-json');
-
-        $result = (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check();
-
-        $this->assertSame(CheckStatus::Healthy, $result->status);
-        $this->assertSame(2.0, $result->metrics['effective_cores']);
-    }
-
-    public function testRejectsInvalidThresholdsOrPaths(): void
-    {
-        try {
-            new CgroupCpuCheck(1.2, 100, $this->cgroupDir, $this->stateFile);
-            $this->fail('Expected InvalidCheckConfigException for maxRatio > 1.0.');
-        } catch (InvalidCheckConfigException) {
-        }
-
-        try {
-            new CgroupCpuCheck(0.90, 0, $this->cgroupDir, $this->stateFile);
-            $this->fail('Expected InvalidCheckConfigException for minWindowMs < 1.');
-        } catch (InvalidCheckConfigException) {
-        }
-
-        $this->expectException(InvalidCheckConfigException::class);
-        new CgroupCpuCheck(0.90, 100, $this->cgroupDir, '   ');
-    }
-
-    public function testMalformedCpuMaxAndMissingUsageUsecReturnSkipped(): void
-    {
-        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 1000\n");
-
-        foreach (["invalid\n", "100000\n", "0 100000\n", "100000 0\n"] as $badCpuMax) {
-            file_put_contents($this->cgroupDir . '/cpu.max', $badCpuMax);
-            $this->assertSame(
-                CheckStatus::Skipped,
-                (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check()->status,
-            );
-        }
-
-        file_put_contents($this->cgroupDir . '/cpu.max', "100000 100000\n");
-        file_put_contents($this->cgroupDir . '/cpu.stat', "nr_periods 10\n");
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check()->status,
-        );
-    }
-
     public function testClockRollbackAndCounterRegressionResetBaselineCleanly(): void
     {
-        file_put_contents($this->cgroupDir . '/cpu.max', "100000 100000\n");
-        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 1000000\n");
+        $this->seedCpuFiles("100000 100000\n", "usage_usec 1000000\n");
 
         $nowNs = 2_000_000_000;
         $check = new CgroupCpuCheck(
@@ -211,13 +147,20 @@ class CgroupCpuCheckTest extends TestCase
 
     public function testMalformedStatePayloadsAndDefaultStateFileAreHandledCleanly(): void
     {
-        file_put_contents($this->cgroupDir . '/cpu.max', "100000 100000\n");
-        file_put_contents($this->cgroupDir . '/cpu.stat', "usage_usec 500000\n");
+        $this->seedCpuFiles("200000 100000\n", "usage_usec 500000\n");
 
-        foreach (['', '{"time_ns":"bad","usage_usec":10}', '{"time_ns":100,"usage_usec":10,"last_ratio":"bad"}'] as $badState) {
+        $badStates = [
+            '{not-valid-json',
+            '',
+            '{"time_ns":"bad","usage_usec":10}',
+            '{"time_ns":100,"usage_usec":10,"last_ratio":"bad"}',
+        ];
+
+        foreach ($badStates as $badState) {
             file_put_contents($this->stateFile, $badState);
             $result = (new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile))->check();
             $this->assertSame(CheckStatus::Healthy, $result->status);
+            $this->assertSame(2.0, $result->metrics['effective_cores']);
             $this->assertSame('Initial CPU baseline sample recorded.', $result->reason);
         }
 
@@ -229,5 +172,75 @@ class CgroupCpuCheckTest extends TestCase
         } finally {
             @unlink($defaultStatePath);
         }
+    }
+
+    public function testPanicsWhenControllerFilesAreMissingOrArgumentsAreInvalid(): void
+    {
+        try {
+            new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile);
+            $this->fail('Expected InvalidCheckConfigException when cpu.max and cpu.stat are missing.');
+        } catch (InvalidCheckConfigException) {
+        }
+
+        $this->seedCpuFiles("100000 100000\n", "usage_usec 1000\n");
+
+        foreach ([0.0, -0.1, 1.2, NAN] as $badRatio) {
+            try {
+                new CgroupCpuCheck($badRatio, 100, $this->cgroupDir, $this->stateFile);
+                $this->fail(sprintf('Expected InvalidCheckConfigException for maxRatio=%s.', (string) $badRatio));
+            } catch (InvalidCheckConfigException) {
+            }
+        }
+
+        try {
+            new CgroupCpuCheck(0.90, 0, $this->cgroupDir, $this->stateFile);
+            $this->fail('Expected InvalidCheckConfigException for minWindowMs=0.');
+        } catch (InvalidCheckConfigException) {
+        }
+
+        $badStateFiles = [
+            '',
+            '   ',
+            'cpu.state',
+            $this->tempDir,
+            $this->tempDir . '/../cpu.state',
+            $this->tempDir . '/nonexistent-dir/cpu.state',
+        ];
+
+        foreach ($badStateFiles as $badStateFile) {
+            try {
+                new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $badStateFile);
+                $this->fail(sprintf('Expected InvalidCheckConfigException for stateFile="%s".', $badStateFile));
+            } catch (InvalidCheckConfigException) {
+            }
+        }
+
+        $this->assertTrue(true);
+    }
+
+    public function testPanicsOnMalformedCpuMaxAndMissingUsageUsec(): void
+    {
+        $this->seedCpuFiles("100000 100000\n", "usage_usec 1000\n");
+        $check = new CgroupCpuCheck(0.90, 100, $this->cgroupDir, $this->stateFile);
+
+        foreach (["invalid\n", "100000\n", "0 100000\n", "100000 0\n", "max 0\n"] as $badCpuMax) {
+            file_put_contents($this->cgroupDir . '/cpu.max', $badCpuMax);
+            try {
+                $check->check();
+                $this->fail(sprintf('Expected InvalidCheckConfigException for cpu.max="%s".', trim($badCpuMax)));
+            } catch (InvalidCheckConfigException) {
+            }
+        }
+
+        file_put_contents($this->cgroupDir . '/cpu.max', "100000 100000\n");
+        file_put_contents($this->cgroupDir . '/cpu.stat', "nr_periods 10\n");
+        $this->expectException(InvalidCheckConfigException::class);
+        $check->check();
+    }
+
+    private function seedCpuFiles(string $cpuMax, string $cpuStat): void
+    {
+        file_put_contents($this->cgroupDir . '/cpu.max', $cpuMax);
+        file_put_contents($this->cgroupDir . '/cpu.stat', $cpuStat);
     }
 }

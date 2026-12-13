@@ -31,34 +31,21 @@ class CgroupMemoryCheckTest extends TestCase
         parent::tearDown();
     }
 
-    public function testSkippedWhenFilesAbsentOrUnlimitedOrDisabled(): void
+    public function testSkippedWhenMemoryMaxIsUnlimited(): void
     {
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
-        );
+        $this->seedMemoryFiles("max\n", "1024\n");
 
-        file_put_contents($this->cgroupDir . '/memory.max', "max\n");
-        file_put_contents($this->cgroupDir . '/memory.current', "1024\n");
+        $result = (new CgroupMemoryCheck(null, $this->cgroupDir))->check();
 
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
-        );
-
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupMemoryCheck(0.0, $this->cgroupDir))->check()->status,
-        );
+        $this->assertSame(CheckStatus::Skipped, $result->status);
     }
 
     public function testSubtractsInactiveFileFromMemoryCurrent(): void
     {
         // max = 1000 MiB, current = 900 MiB, inactive_file = 400 MiB => working set = 500 MiB (0.50 < 0.85)
-        file_put_contents($this->cgroupDir . '/memory.max', (string) (1000 * 1024 * 1024));
-        file_put_contents($this->cgroupDir . '/memory.current', (string) (900 * 1024 * 1024));
-        file_put_contents(
-            $this->cgroupDir . '/memory.stat',
+        $this->seedMemoryFiles(
+            (string) (1000 * 1024 * 1024),
+            (string) (900 * 1024 * 1024),
             "anon 450000000\ninactive_file " . (400 * 1024 * 1024) . "\nactive_file 1000\n",
         );
 
@@ -71,9 +58,7 @@ class CgroupMemoryCheckTest extends TestCase
 
     public function testClampsWorkingSetToZeroWhenInactiveFileExceedsCurrent(): void
     {
-        file_put_contents($this->cgroupDir . '/memory.max', '1000');
-        file_put_contents($this->cgroupDir . '/memory.current', '200');
-        file_put_contents($this->cgroupDir . '/memory.stat', "inactive_file 500\n");
+        $this->seedMemoryFiles('1000', '200', "inactive_file 500\n");
 
         $result = (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check();
 
@@ -81,11 +66,20 @@ class CgroupMemoryCheckTest extends TestCase
         $this->assertSame(0, $result->metrics['working_set_bytes']);
     }
 
+    public function testWorksWhenOptionalMemoryStatFileIsAbsent(): void
+    {
+        $this->seedMemoryFiles("1000\n", "400\n");
+
+        $result = (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check();
+
+        $this->assertSame(CheckStatus::Healthy, $result->status);
+        $this->assertSame(0, $result->metrics['inactive_file_bytes']);
+        $this->assertSame(400, $result->metrics['working_set_bytes']);
+    }
+
     public function testUnhealthyWhenWorkingSetReachesThreshold(): void
     {
-        file_put_contents($this->cgroupDir . '/memory.max', '1000');
-        file_put_contents($this->cgroupDir . '/memory.current', '950');
-        file_put_contents($this->cgroupDir . '/memory.stat', "inactive_file 100\n");
+        $this->seedMemoryFiles('1000', '950', "inactive_file 100\n");
 
         $result = (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check();
 
@@ -94,50 +88,56 @@ class CgroupMemoryCheckTest extends TestCase
         $this->assertSame(0.85, $result->metrics['usage_ratio']);
     }
 
-    public function testRejectsInvalidMaxRatio(): void
+    public function testPanicsWhenControllerFilesAreMissingOrRatiosAreInvalid(): void
     {
-        $this->expectException(InvalidCheckConfigException::class);
-        new CgroupMemoryCheck(-0.1, $this->cgroupDir);
+        try {
+            new CgroupMemoryCheck(0.85, $this->cgroupDir);
+            $this->fail('Expected InvalidCheckConfigException when memory.max and memory.current are missing.');
+        } catch (InvalidCheckConfigException) {
+        }
+
+        $this->seedMemoryFiles('1000', '400');
+
+        foreach ([0.0, -0.1, 1.1, NAN] as $badRatio) {
+            try {
+                new CgroupMemoryCheck($badRatio, $this->cgroupDir);
+                $this->fail(sprintf('Expected InvalidCheckConfigException for maxRatio=%s.', (string) $badRatio));
+            } catch (InvalidCheckConfigException) {
+            }
+        }
+
+        $this->assertTrue(true);
     }
 
-    public function testMalformedOrZeroMemoryFilesReturnSkipped(): void
+    public function testPanicsOnMalformedOrNonPositiveMemoryFiles(): void
     {
-        file_put_contents($this->cgroupDir . '/memory.max', "0\n");
-        file_put_contents($this->cgroupDir . '/memory.current', "500\n");
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
-        );
+        $badPairs = [
+            ["0\n", "500\n"],
+            ["corrupt\n", "500\n"],
+            ["1000\n", "-5\n"],
+            ["1000\n", "abc\n"],
+        ];
 
-        file_put_contents($this->cgroupDir . '/memory.max', "corrupt\n");
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
-        );
+        foreach ($badPairs as [$max, $current]) {
+            $this->seedMemoryFiles($max, $current);
+            $check = new CgroupMemoryCheck(0.85, $this->cgroupDir);
 
-        file_put_contents($this->cgroupDir . '/memory.max', "1000\n");
-        file_put_contents($this->cgroupDir . '/memory.current', "-5\n");
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
-        );
+            try {
+                $check->check();
+                $this->fail(sprintf('Expected InvalidCheckConfigException for memory.max="%s", memory.current="%s".', trim($max), trim($current)));
+            } catch (InvalidCheckConfigException) {
+            }
+        }
 
-        file_put_contents($this->cgroupDir . '/memory.current', "abc\n");
-        $this->assertSame(
-            CheckStatus::Skipped,
-            (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check()->status,
-        );
+        $this->assertTrue(true);
     }
 
-    public function testWorksWhenOptionalMemoryStatFileIsAbsent(): void
+    private function seedMemoryFiles(string $max, string $current, ?string $stat = null): void
     {
-        file_put_contents($this->cgroupDir . '/memory.max', "1000\n");
-        file_put_contents($this->cgroupDir . '/memory.current', "400\n");
-
-        $result = (new CgroupMemoryCheck(0.85, $this->cgroupDir))->check();
-
-        $this->assertSame(CheckStatus::Healthy, $result->status);
-        $this->assertSame(0, $result->metrics['inactive_file_bytes']);
-        $this->assertSame(400, $result->metrics['working_set_bytes']);
+        file_put_contents($this->cgroupDir . '/memory.max', $max);
+        file_put_contents($this->cgroupDir . '/memory.current', $current);
+        if ($stat !== null) {
+            file_put_contents($this->cgroupDir . '/memory.stat', $stat);
+        }
     }
 }
