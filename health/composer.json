@@ -1,0 +1,36 @@
+{
+    "name": "markxp/health-check",
+    "description": "Runtime- and infrastructure-agnostic container liveness and readiness check modules for PHP applications.",
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "markxp"
+        }
+    ],
+    "require": {
+        "php": ">=8.5"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^13",
+        "laravel/pint": "^1.27"
+    },
+    "autoload": {
+        "psr-4": {
+            "Health\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Health\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "bash -c 'if [ -x vendor/bin/phpunit ]; then vendor/bin/phpunit \"$@\"; else ../vendor/bin/phpunit \"$@\"; fi' --",
+        "test:container": "bash -c 'if [ -x vendor/bin/phpunit ]; then docker run --rm -v \"$(pwd):/pkg:z\" -w /pkg mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/phpunit \"$@\" || docker run --rm -v \"$(pwd):/pkg\" -w /pkg mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/phpunit \"$@\"; else ROOT=\"$(cd .. && pwd)\" && (docker run --rm -v \"${ROOT}:/workspace:z\" -w /workspace/health mirror.gcr.io/library/php:8.5.12-cli php /workspace/vendor/bin/phpunit \"$@\" || docker run --rm -v \"${ROOT}:/workspace\" -w /workspace/health mirror.gcr.io/library/php:8.5.12-cli php /workspace/vendor/bin/phpunit \"$@\"); fi' --",
+        "lint": "bash -c 'if [ -x vendor/bin/pint ]; then vendor/bin/pint --config ../pint.json --test \"$@\"; else ../vendor/bin/pint --config ../pint.json --test \"$@\"; fi' --",
+        "lint:fix": "bash -c 'if [ -x vendor/bin/pint ]; then vendor/bin/pint --config ../pint.json \"$@\"; else ../vendor/bin/pint --config ../pint.json \"$@\"; fi' --"
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

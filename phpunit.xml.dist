@@ -14,6 +14,9 @@
         <testsuite name="config">
             <directory>tests/Config</directory>
         </testsuite>
+        <testsuite name="health">
+            <directory>health/tests</directory>
+        </testsuite>
         <testsuite name="remove-wp-default-link-header">
             <directory>custom-plugins/remove-wp-default-link-header/tests</directory>
         </testsuite>
@@ -35,6 +38,7 @@
     </testsuites>
     <source>
         <include>
+            <directory suffix=".php">health/src</directory>
             <directory suffix=".php">custom-plugins/remove-wp-default-link-header/src</directory>
             <directory suffix=".php">custom-plugins/security-hardening/src</directory>
             <directory suffix=".php">custom-plugins/iap-auth-shield/src</directory>
