@@ -12,9 +12,9 @@ All changes follow a strict two-stage linear promotion pipeline: **`feature/*` �
 * **Stage 1 — Feature to `release-candidate` (Rebase + Squash/Rebase-Merge)**:
   * Branch off `release-candidate` (or rebase onto `origin/release-candidate` before opening/updating a PR: `git fetch origin && git rebase origin/release-candidate`).
   * Open pull requests targeting `release-candidate`. Land changes via **rebase-merge** or **squash-merge** to preserve linear commit history (avoid merge commits on feature branches).
-* **Stage 2 — `release-candidate` to `main` (Fast-Forward Promotion)**:
-  * The pre-production CI pipeline (`CI` / `CI Gate` in `.github/workflows/ci.yml`) must pass on `release-candidate` before promotion.
-  * Promote `release-candidate` into `main` strictly via **fast-forward** (`--ff-only` / GitHub Rebase and merge) so `main` never diverges from tested `release-candidate` commits.
+* **Stage 2 — `release-candidate` to `main` (Merge Commit Promotion)**:
+  * The pre-production CI pipeline (`CI` / `CI Gate` in `.github/workflows/ci.yml`) must pass on `release-candidate` before promotion, and `CI Gate` rejects any PR targeting `main` whose head branch is not `release-candidate`.
+  * Promote `release-candidate` into `main` via **Create a merge commit** (not GitHub's Rebase and merge or Squash and merge) so `main` records `release-candidate`'s exact commit SHA as a parent and the two branches never diverge.
 * **Automated Pull Requests**: Scheduled/bot workflows (e.g., `.github/workflows/update-site-kit-dev-settings.yml`) must target `base: release-candidate`.
 
 ---
