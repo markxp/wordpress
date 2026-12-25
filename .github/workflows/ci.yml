@@ -354,6 +354,12 @@ jobs:
       - wordpress-sapi
     runs-on: ubuntu-latest
     steps:
+      - name: Enforce release-candidate as sole PR source for main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref != 'release-candidate'
+        run: |
+          echo "::error::Pull requests targeting 'main' must come from 'release-candidate' (got '${{ github.head_ref }}')."
+          exit 1
+
       - name: Verify CI job results
         shell: bash
         env:
