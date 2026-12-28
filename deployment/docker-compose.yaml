@@ -40,22 +40,24 @@ services:
       NGINX_PORT: 8080
       NGINX_HEALTH_PORT: 8081
       NGINX_BACKEND_HOST: "127.0.0.1:9000"
+      NGINX_HEALTH_BACKEND_HOST: "127.0.0.1:9002"
       NGINX_ENABLE_OTEL: "${NGINX_ENABLE_OTEL:-true}"
       NGINX_OTEL_ENDPOINT: "127.0.0.1:4317"
       NGINX_OTEL_SERVICE_NAME: "${NGINX_OTEL_SERVICE_NAME:-wordpress}"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/nginx_status"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/healthz"]
       interval: 15s
       timeout: 5s
       retries: 3
-      start_period: 10s
+      start_period: 20s
     restart: unless-stopped
 
   # ----------------------------------------------------------------------------
   # wordpress – PHP-FPM application (Bedrock WordPress)
   # Shares nginx's network namespace so it can reach nginx on localhost.
   # Communicates with nginx via TCP 127.0.0.1:9000.
-  # FPM status : 127.0.0.1:9001  (verified via zero-dependency `php-fpm-ping`)
+  # FPM status      : 127.0.0.1:9001  (verified via zero-dependency `php-fpm-ping`)
+  # FPM [health]    : 127.0.0.1:9002  (isolated pool for :8081/healthz & /healthz-readiness)
   # ----------------------------------------------------------------------------
   wordpress:
     image: localhost/wordpress-test:latest
@@ -88,6 +90,7 @@ services:
       PM_MAX_CHILDREN: "${PM_MAX_CHILDREN:-5}"
       REQUEST_TERMINATE_TIMEOUT: "${REQUEST_TERMINATE_TIMEOUT:-35s}"
       PM_STATUS_LISTEN: "127.0.0.1:9001"
+      PM_HEALTH_LISTEN: "127.0.0.1:9002"
       # Development toggle
       DEV_ON: "${DEV_ON:-false}"
       # Cloud SQL socket path (set DB_HOST in .env to /cloudsql/PROJECT:REGION:INSTANCE)

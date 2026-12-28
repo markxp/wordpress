@@ -120,8 +120,10 @@ ENV MEM_LIMIT=128M \
     PM=static \
     PM_MAX_CHILDREN=15 \
     REQUEST_TERMINATE_TIMEOUT=35s \
-    PM_STATUS_LISTEN=127.0.0.1:9001
+    PM_STATUS_LISTEN=127.0.0.1:9001 \
+    PM_HEALTH_LISTEN=127.0.0.1:9002
 
+COPY --chmod=644 deployment/healthz-readiness.php /usr/local/share/health/healthz-readiness.php
 COPY --chmod=755 deployment/php-fpm-ping.php /usr/local/bin/php-fpm-ping
 COPY --chmod=755 deployment/php-fpm.docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
@@ -162,7 +164,8 @@ RUN set -eu; \
             cp -a "$target" "$link"; \
         fi; \
     done; \
-    rm -rf custom-plugins
+    rm -rf custom-plugins; \
+    composer dump-autoload --working-dir=health --no-dev --classmap-authoritative
 
 # Final production stage
 FROM php-fpm AS app

@@ -11,6 +11,11 @@ upstream fpm_backend {
     keepalive 16;
 }
 
+upstream fpm_health_backend {
+    server ${NGINX_HEALTH_BACKEND_HOST};
+    keepalive 4;
+}
+
 include fastcgi_params;
 
 # Patch for PHP `SCRIPT_FILENAME` - mandatory for FastCGI processing
@@ -179,6 +184,8 @@ server {
 
 # 2. Administrative Area Server (*.run.app)
 # ------------------------------------------------------------------------------
+# Note: X-HTTP-Method-Override and ?_embed remain allowed on this authenticated
+# admin host for Gutenberg (@wordpress/api-fetch httpV1Middleware / @wordpress/core-data).
 server {
     listen      ${NGINX_PORT};
     listen      [::]:${NGINX_PORT};
@@ -263,8 +270,23 @@ server {
         return 405;
     }
 
-    # Security: Block query-parameter bypasses (trackbacks, feeds, author enumeration, direct rest_route) before PHP-FPM
-    if ($args ~* "(?:^|&)(?:tb|feed|author(?:_name)?|rest_route)=") {
+    # Security: Reject HTTP method-override header on the public server
+    if ($http_x_http_method_override != "") {
+        return 405;
+    }
+
+    # Security: Reject malformed/mangled PHP query parameter names containing '.', '+', or '%' before '='
+    if ($args ~ "(?:^|&)[^&=]*[.+%][^&=]*(?:=|&|$)") {
+        return 400;
+    }
+
+    # Security: Reject anonymous REST _method, _embed (bare or valued), and _jsonp query parameters
+    if ($args ~* "(?:^|&)(?:_method|_embed|_jsonp)(?:=|&|$)") {
+        return 403;
+    }
+
+    # Security: Block query-parameter bypasses (trackbacks, feeds, author enumeration, direct rest_route, users sitemap) before PHP-FPM
+    if ($args ~* "(?:^|&)(?:(?:tb|feed|author(?:_name)?|rest_route)(?:=|&|$)|sitemap=users(?:&|$))") {
         return 404;
     }
 
@@ -287,6 +309,11 @@ server {
 
     location ~ ^\/robots\.txt$ {
         try_files $uri /index.php?$args;
+    }
+
+    # Security: Block Users XML sitemap before general sitemap routing
+    location ~* ^/wp-sitemap-users[^/]*\.xml$ {
+        return 404;
     }
 
     location ~ ^\/wp-sitemap[^\/]*\.xml$ {
@@ -312,13 +339,13 @@ server {
         return 404;
     }
 
-    # Security: Block pretty-permalink trackbacks, feeds, author archives, comments REST API, and admin/login redirect aliases
+    # Security: Block pretty-permalink trackbacks, feeds, author archives, comments/users/batch REST API, and admin/login redirect aliases
     # (Leaves <permalink>/embed available for oEmbed previews)
     location ~* (?:/trackback(?:/|$)|/(?:feed|rdf|rss|rss2|atom)(?:/|$)|wp-(?:atom|rdf|rss|rss2|feed|commentsrss2)\.php$) {
         return 404;
     }
 
-    location ~* ^/(?:author|wp-json/wp/v2/comments|(?:wp/)?(?:admin|dashboard|login(?:\.php)?))(?:/|$) {
+    location ~* ^/(?:author|wp-json/(?:wp/v2/(?:comments|users)|batch)|(?:wp/)?(?:admin|dashboard|login(?:\.php)?))(?:/|$) {
         return 404;
     }
 
@@ -354,7 +381,6 @@ server {
         allow   127.0.0.1;
         allow   ::1;
         allow   169.254.0.0/16;
-        allow   all; # For local debugging/verification from host
         deny    all;
     }
 
@@ -369,6 +395,28 @@ server {
         fastcgi_pass 127.0.0.1:9001;
     }
 
+    location = /healthz {
+        allow   127.0.0.1;
+        allow   ::1;
+        allow   169.254.0.0/16;
+        deny    all;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /ping;
+        fastcgi_param SCRIPT_NAME /ping;
+        fastcgi_pass fpm_health_backend;
+    }
+
+    location = /healthz-readiness {
+        allow   127.0.0.1;
+        allow   ::1;
+        allow   169.254.0.0/16;
+        deny    all;
+        include fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /usr/local/share/health/healthz-readiness.php;
+        fastcgi_param SCRIPT_NAME /healthz-readiness.php;
+        fastcgi_pass fpm_health_backend;
+    }
+
     location = /readyz {
         allow   127.0.0.1;
         allow   ::1;
@@ -377,7 +425,7 @@ server {
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME /ping;
         fastcgi_param SCRIPT_NAME /ping;
-        fastcgi_pass fpm_backend;
+        fastcgi_pass fpm_health_backend;
     }
 
     location / {

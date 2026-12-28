@@ -95,6 +95,39 @@ env[GCE_METADATA_HOST] = $GCE_METADATA_HOST
 EOF
     fi
     echo "[PHP-FPM.conf] successfully swapped environment variables"
+
+    # Dedicated [health] pool so /healthz and /healthz-readiness never queue behind saturated [www] workers
+    POOL_DIR="$(dirname "$POOL_CONF")"
+    cat > "${POOL_DIR}/zz-health.conf" <<EOF
+[health]
+user = www-data
+group = www-data
+listen = ${PM_HEALTH_LISTEN:-127.0.0.1:9002}
+pm = static
+pm.max_children = 2
+ping.path = /ping
+ping.response = pong
+access.log = /dev/null
+clear_env = yes
+EOF
+    cat >> "${POOL_DIR}/zz-health.conf" <<'EOF'
+env[TMP] = /tmp
+env[TMPDIR] = /tmp
+env[TEMP] = /tmp
+env[HEALTH_AUTOLOAD_PATH] = $HEALTH_AUTOLOAD_PATH
+env[PM_STATUS_LISTEN] = $PM_STATUS_LISTEN
+env[PM_STATUS_PATH] = $PM_STATUS_PATH
+env[HEALTHZ_MAX_MEMORY_RATIO] = $HEALTHZ_MAX_MEMORY_RATIO
+env[HEALTHZ_MAX_CPU_RATIO] = $HEALTHZ_MAX_CPU_RATIO
+env[HEALTHZ_CPU_MIN_WINDOW_MS] = $HEALTHZ_CPU_MIN_WINDOW_MS
+env[HEALTHZ_PHP_MAX_MEMORY_RATIO] = $HEALTHZ_PHP_MAX_MEMORY_RATIO
+env[HEALTHZ_TEMP_MIN_FREE_BYTES] = $HEALTHZ_TEMP_MIN_FREE_BYTES
+env[HEALTHZ_OPCACHE_FAIL_ON_FULL] = $HEALTHZ_OPCACHE_FAIL_ON_FULL
+env[HEALTHZ_OPCACHE_MIN_HIT_RATE] = $HEALTHZ_OPCACHE_MIN_HIT_RATE
+env[HEALTHZ_FPM_MAX_ACTIVE_RATIO] = $HEALTHZ_FPM_MAX_ACTIVE_RATIO
+env[HEALTHZ_FPM_MAX_LISTEN_QUEUE] = $HEALTHZ_FPM_MAX_LISTEN_QUEUE
+EOF
+    echo "[PHP-FPM.conf] configured isolated [health] pool at ${POOL_DIR}/zz-health.conf"
 else
     echo "[PHP-FPM.conf] www.conf does not exist at $POOL_CONF. Skipping modification."
 fi
