@@ -14,10 +14,10 @@ Secures the WordPress site systematically against data leaks, scraper bots, and 
 
 WordPress Security Hardening is a zero-configuration, PSR-4 compliant security plugin that mitigates information disclosure, user enumeration, query-parameter bypasses, and unauthorized REST API mutations:
 
-* **REST API Gatekeeper**: Restricts anonymous visitors to read-only (`GET`, `HEAD`, `OPTIONS`) access on public content prefixes (`/wp/v2/posts`, `/wp/v2/pages`, `/wp/v2/categories`, `/wp/v2/tags`, `/wp/v2/types`, `/wp/v2/taxonomies`, `/wp/v2/media`) and blocks `/wp/v2/users`, `/wp/v2/comments`, and all anonymous write operations.
+* **REST API Gatekeeper**: Enforces strict segment-boundary route whitelisting on anonymous `GET`, `HEAD`, and `OPTIONS` requests (`/wp/v2/posts`, `/wp/v2/pages`, `/wp/v2/categories`, `/wp/v2/tags`, `/wp/v2/types`, `/wp/v2/taxonomies`, `/wp/v2/media`), rejects path traversal, double-encoding, HTTP method overrides (`_method`, `X-HTTP-Method-Override`), and `_embed`/`_jsonp` parameters, and blocks `/wp/v2/users`, `/wp/v2/comments`, `/batch/v1`, and all anonymous write operations.
 * **Extensible Route Whitelist**: Exposes the `security_hardening_allowed_rest_prefixes` filter so themes or plugins can allowlist custom public read-only routes.
-* **Query Parameter & Trackback Blocker**: Blocks anonymous `?rest_route=`, `?feed=`, `?author=`, and `?tb=` / `/trackback` bypass vectors, and disables trackbacks globally.
-* **Feed & Author Archive Suppression**: Disables RSS/Atom/RDF feeds and author archives (`404 Not Found`) for unauthenticated requests.
+* **Query Parameter, XML-RPC, Application Passwords & Trackback Blocker**: Rejects malformed/mangled PHP query parameter names (`400`), blocks anonymous `?rest_route=`, `?_embed`, `?_jsonp`, `?feed=`, `?author=`, `?author_name=`, and `?tb=` / `/trackback` bypass vectors, disables XML-RPC, removes the `X-Pingback` header, disables Application Passwords, and disables trackbacks globally.
+* **Feed & User Enumeration Suppression**: Disables RSS/Atom/RDF feeds and author archives (`404 Not Found`), removes the core users XML sitemap provider, and strips `author_name`/`author_url` from anonymous oEmbed responses.
 * **WordPress Version Hiding**: Removes generator tags and replaces core `?ver=X.Y.Z` asset query parameters with a deterministic 8-character HMAC-SHA256 hash to preserve browser cache busting.
 
 == Installation ==

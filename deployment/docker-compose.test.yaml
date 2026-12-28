@@ -12,6 +12,7 @@ services:
       NGINX_PORT: 8080
       NGINX_HEALTH_PORT: 8081
       NGINX_BACKEND_HOST: "127.0.0.1:9000"
+      NGINX_HEALTH_BACKEND_HOST: "127.0.0.1:9002"
       NGINX_ENABLE_OTEL: "false"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/nginx_status"]
@@ -36,6 +37,7 @@ services:
       PM: static
       PM_MAX_CHILDREN: "3"
       PM_STATUS_LISTEN: "127.0.0.1:9001"
+      PM_HEALTH_LISTEN: "127.0.0.1:9002"
       OTEL_SDK_DISABLED: "true"
       OTEL_PHP_AUTOLOAD_ENABLED: "false"
       OTEL_PHP_DISABLED_INSTRUMENTATIONS: "all"
