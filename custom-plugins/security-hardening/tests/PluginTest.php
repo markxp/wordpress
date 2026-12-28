@@ -983,6 +983,50 @@ class PluginTest extends TestCase
             $this->assertSame([], $plugin->sentHeaders);
         }
     }
+
+    public function test_block_query_parameter_bypasses_returns_404_on_sitemap_users(): void
+    {
+        global $wp_query;
+        $wp_query = Mockery::mock();
+        $wp_query->shouldReceive('set_404')->once();
+
+        Functions\when('is_user_logged_in')->justReturn(false);
+        Functions\expect('status_header')->once()->with(404);
+        Functions\expect('nocache_headers')->once();
+        Functions\when('get_query_template')->justReturn('');
+        Functions\expect('wp_die')
+            ->once()
+            ->with('Resource not found.', 'Not Found', ['response' => 404])
+            ->andThrow(new \RuntimeException('wp_die'));
+
+        $_GET['sitemap'] = 'users';
+        $plugin = new TestablePlugin(true);
+
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('wp_die');
+            $plugin->block_query_parameter_bypasses();
+        } finally {
+            unset($_GET['sitemap']);
+            $wp_query = null;
+        }
+    }
+
+    public function test_block_query_parameter_bypasses_allows_non_users_sitemap_query(): void
+    {
+        Functions\when('is_user_logged_in')->justReturn(false);
+        Functions\expect('wp_die')->never();
+
+        $_GET['sitemap'] = 'posts';
+        $plugin = new Plugin();
+
+        try {
+            $plugin->block_query_parameter_bypasses();
+            $this->assertTrue(true);
+        } finally {
+            unset($_GET['sitemap']);
+        }
+    }
 }
 
 class TestablePlugin extends Plugin

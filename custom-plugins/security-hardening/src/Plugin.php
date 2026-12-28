@@ -221,7 +221,16 @@ class Plugin
             return;
         }
 
-        // 5. Block direct tb parameter (Trackbacks)
+        // 5. Block direct sitemap=users query parameter (prevents canonical 301 redirect to homepage)
+        if (
+            (isset($_GET['sitemap']) && is_string($_GET['sitemap']) && strtolower($_GET['sitemap']) === 'users')
+            || (isset($_POST['sitemap']) && is_string($_POST['sitemap']) && strtolower($_POST['sitemap']) === 'users')
+        ) {
+            $this->trigger_404_error();
+            return;
+        }
+
+        // 6. Block direct tb parameter (Trackbacks)
         if (isset($_GET['tb']) || isset($_POST['tb'])) {
             wp_die(
                 __('Trackbacks are disabled on this site.', 'security-hardening'),
