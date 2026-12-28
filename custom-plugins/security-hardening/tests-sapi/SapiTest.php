@@ -122,6 +122,13 @@ class SapiTest extends TestCase
 
         [$authorNameStatus] = $this->request('/?author_name=admin', 'GET', $initHeaders);
         $this->assertSame(404, $authorNameStatus);
+
+        [$sitemapUsersStatus] = $this->request('/?sitemap=users', 'GET', $initHeaders);
+        $this->assertSame(404, $sitemapUsersStatus);
+
+        [$sitemapPostsStatus, , $sitemapPostsBody] = $this->request('/?sitemap=posts', 'GET', $initHeaders);
+        $this->assertSame(200, $sitemapPostsStatus);
+        $this->assertSame('allowed', $sitemapPostsBody);
     }
 
     public function test_enforces_sitemap_oembed_headers_xmlrpc_and_app_passwords_filters(): void
