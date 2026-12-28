@@ -8,21 +8,33 @@ use PHPUnit\Framework\TestCase;
 
 class BedrockStackSapiTest extends TestCase
 {
-    private function request(string $path, string $method = 'GET'): array
+    /**
+     * @param array<int|string, string> $headers
+     * @return array{0: int, 1: string, 2: string}
+     */
+    private function request(string $path, string $method = 'GET', array $headers = []): array
     {
         $baseUrl = rtrim((string) (getenv('SAPI_STACK_BASE_URL') ?: 'http://127.0.0.2:18080'), '/');
-        $ctx = stream_context_create([
-            'http' => [
-                'method' => $method,
-                'ignore_errors' => true,
-                'timeout' => 10,
-            ],
-        ]);
+        $httpOptions = [
+            'method' => $method,
+            'ignore_errors' => true,
+            'timeout' => 10,
+        ];
+        if ($headers !== []) {
+            $formatted = [];
+            foreach ($headers as $key => $value) {
+                $formatted[] = is_int($key) ? $value : "{$key}: {$value}";
+            }
+            $httpOptions['header'] = implode("\r\n", $formatted) . "\r\n";
+        }
+        $ctx = stream_context_create(['http' => $httpOptions]);
         $body = file_get_contents($baseUrl . $path, false, $ctx);
-        $headers = $http_response_header ?? [];
-        preg_match('/HTTP\/\S+\s+(\d{3})/', $headers[0] ?? '', $m);
+        $responseHeaders = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : ($http_response_header ?? []);
+        preg_match('/HTTP\/\S+\s+(\d{3})/', $responseHeaders[0] ?? '', $m);
 
-        return [(int) ($m[1] ?? 0), implode("\n", $headers), (string) $body];
+        return [(int) ($m[1] ?? 0), implode("\n", $responseHeaders), (string) $body];
     }
 
     public function test_bedrock_homepage_renders_with_custom_plugins_active(): void
@@ -46,5 +58,64 @@ class BedrockStackSapiTest extends TestCase
         [$status] = $this->request('/wp-json/wp/v2/comments', 'POST');
 
         $this->assertContains($status, [401, 403, 404, 405]);
+    }
+
+    public function test_security_hardening_blocks_rest_options_method_overrides_and_route_collisions(): void
+    {
+        [$optionsUsersStatus] = $this->request('/wp-json/wp/v2/users', 'OPTIONS');
+        $this->assertSame(401, $optionsUsersStatus);
+
+        [$optionsUsersMethodStatus] = $this->request('/wp-json/wp/v2/users?_method=GET', 'OPTIONS');
+        $this->assertSame(401, $optionsUsersMethodStatus);
+
+        [$optionsBatchOverrideStatus] = $this->request(
+            '/wp-json/batch/v1',
+            'OPTIONS',
+            ['X-HTTP-Method-Override' => 'POST'],
+        );
+        $this->assertSame(401, $optionsBatchOverrideStatus);
+
+        [$postsMethodOverrideStatus] = $this->request('/wp-json/wp/v2/posts?_method=POST');
+        $this->assertSame(401, $postsMethodOverrideStatus);
+
+        [$postsEvilStatus] = $this->request('/wp-json/wp/v2/posts-evil');
+        $this->assertSame(401, $postsEvilStatus);
+    }
+
+    public function test_security_hardening_blocks_embed_jsonp_author_name_and_mangled_query_keys(): void
+    {
+        [$embedStatus] = $this->request('/wp-json/wp/v2/posts?_embed=author');
+        $this->assertSame(403, $embedStatus);
+
+        [$jsonpStatus] = $this->request('/wp-json/wp/v2/posts?_jsonp=cb');
+        $this->assertSame(403, $jsonpStatus);
+
+        [$authorNameStatus] = $this->request('/?author_name=admin');
+        $this->assertSame(404, $authorNameStatus);
+
+        [$mangledMethodStatus] = $this->request('/?.method=POST');
+        $this->assertSame(400, $mangledMethodStatus);
+
+        [$mangledRestRouteStatus] = $this->request('/?rest.route=/wp/v2/users');
+        $this->assertSame(400, $mangledRestRouteStatus);
+
+        [$benignSearchStatus] = $this->request('/?s=hello+world');
+        $this->assertSame(200, $benignSearchStatus);
+    }
+
+    public function test_security_hardening_disables_users_sitemap_while_preserving_sitemap_index_and_embeds(): void
+    {
+        [$usersSitemapXmlStatus] = $this->request('/wp-sitemap-users-1.xml');
+        $this->assertSame(404, $usersSitemapXmlStatus);
+
+        [$usersSitemapQueryStatus] = $this->request('/?sitemap=users');
+        $this->assertSame(404, $usersSitemapQueryStatus);
+
+        [$sitemapIndexStatus, , $sitemapIndexBody] = $this->request('/wp-sitemap.xml');
+        $this->assertSame(200, $sitemapIndexStatus);
+        $this->assertStringNotContainsString('wp-sitemap-users', $sitemapIndexBody);
+
+        [$embedPageStatus] = $this->request('/hello-world/embed/');
+        $this->assertSame(200, $embedPageStatus);
     }
 }

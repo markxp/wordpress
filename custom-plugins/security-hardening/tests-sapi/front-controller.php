@@ -16,25 +16,34 @@ $GLOBALS['sapi_filters'] = [];
 
 function add_action(string $hook, callable $cb, int $priority = 10, int $args = 1): void
 {
-    $GLOBALS['sapi_actions'][$hook][$priority][] = $cb;
+    $GLOBALS['sapi_actions'][$hook][$priority][] = ['cb' => $cb, 'args' => $args];
 }
 function add_filter(string $hook, $cb, int $priority = 10, int $args = 1): void
 {
-    $GLOBALS['sapi_filters'][$hook][$priority][] = $cb;
+    $GLOBALS['sapi_filters'][$hook][$priority][] = ['cb' => $cb, 'args' => $args];
 }
 function do_action(string $hook, ...$args): void
 {
-    foreach ($GLOBALS['sapi_actions'][$hook] ?? [] as $callbacks) {
-        foreach ($callbacks as $cb) {
-            $cb(...$args);
+    $hooks = $GLOBALS['sapi_actions'][$hook] ?? [];
+    ksort($hooks);
+    foreach ($hooks as $entries) {
+        foreach ($entries as $entry) {
+            $callArgs = array_slice($args, 0, $entry['args']);
+            ($entry['cb'])(...$callArgs);
         }
     }
 }
 function apply_filters(string $hook, $value, ...$args)
 {
-    foreach ($GLOBALS['sapi_filters'][$hook] ?? [] as $callbacks) {
-        foreach ($callbacks as $cb) {
-            $value = is_callable($cb) ? $cb($value, ...$args) : $value;
+    $hooks = $GLOBALS['sapi_filters'][$hook] ?? [];
+    ksort($hooks);
+    foreach ($hooks as $entries) {
+        foreach ($entries as $entry) {
+            $cb = $entry['cb'];
+            if (is_callable($cb)) {
+                $callArgs = array_slice([$value, ...$args], 0, $entry['args']);
+                $value = $cb(...$callArgs);
+            }
         }
     }
     return $value;
@@ -82,7 +91,8 @@ $GLOBALS['wp_query'] = new class () {
 };
 function is_author(): bool
 {
-    return ($_GET['scenario'] ?? '') === 'author';
+    $scenario = $_GET['scenario'] ?? ($_SERVER['HTTP_X_SAPI_SCENARIO'] ?? '');
+    return $scenario === 'author';
 }
 function status_header(int $code): void
 {
@@ -101,6 +111,10 @@ function __($text, $domain = 'default')
 function __return_empty_string(): string
 {
     return '';
+}
+function __return_empty_array(): array
+{
+    return [];
 }
 function __return_false(): bool
 {
@@ -138,7 +152,14 @@ class WP_Error
 
 require_once dirname(__DIR__) . '/security-hardening.php';
 
-$scenario = $_GET['scenario'] ?? '';
+$scenario = $_GET['scenario'] ?? ($_SERVER['HTTP_X_SAPI_SCENARIO'] ?? '');
+
+if ($scenario === 'init') {
+    do_action('init');
+    echo 'allowed';
+    exit;
+}
+
 if ($scenario === 'rest') {
     $res = apply_filters('rest_authentication_errors', null);
     if ($res instanceof WP_Error) {
@@ -157,6 +178,59 @@ if ($scenario === 'feed') {
 
 if ($scenario === 'author') {
     do_action('template_redirect');
+    exit;
+}
+
+if ($scenario === 'sitemap') {
+    $providerName = (string) ($_GET['provider'] ?? 'users');
+    $provider = (object) ['name' => $providerName];
+    $filtered = apply_filters('wp_sitemaps_add_provider', $provider, $providerName);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['allowed' => $filtered !== false]);
+    exit;
+}
+
+if ($scenario === 'oembed') {
+    $data = apply_filters('oembed_response_data', [
+        'title' => 'Hello World',
+        'author_name' => 'Admin',
+        'author_url' => 'https://example.com/author/admin/',
+        'html' => '<blockquote>Hello</blockquote>',
+    ]);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode($data);
+    exit;
+}
+
+if ($scenario === 'headers') {
+    $headers = apply_filters('wp_headers', [
+        'X-Pingback' => 'https://example.com/xmlrpc.php',
+        'x-pingback' => 'https://example.com/xmlrpc.php',
+        'Content-Type' => 'text/html; charset=UTF-8',
+    ]);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode($headers);
+    exit;
+}
+
+if ($scenario === 'xmlrpc') {
+    $enabled = apply_filters('xmlrpc_enabled', true);
+    $methods = apply_filters('xmlrpc_methods', [
+        'system.multicall' => 'this:multicall',
+        'pingback.ping' => 'this:pingback_ping',
+    ]);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode([
+        'enabled' => $enabled,
+        'methods' => $methods,
+    ]);
+    exit;
+}
+
+if ($scenario === 'app_passwords') {
+    $available = apply_filters('wp_is_application_passwords_available', true);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['available' => $available]);
     exit;
 }
 
