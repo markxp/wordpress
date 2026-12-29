@@ -17,7 +17,9 @@ class SapiTest extends TestCase
             ],
         ]);
         $body = file_get_contents(getenv('SAPI_BASE_URL') . $path, false, $ctx);
-        $headers = $http_response_header ?? [];
+        $headers = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : ($http_response_header ?? []);
         preg_match('/HTTP\/\S+\s+(\d{3})/', $headers[0] ?? '', $m);
         return [(int) ($m[1] ?? 0), implode("\n", $headers), (string) $body];
     }

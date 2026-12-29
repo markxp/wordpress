@@ -14,7 +14,10 @@ class SapiTest extends TestCase
         $this->assertNotEmpty($baseUrl);
 
         $body = file_get_contents($baseUrl . '/');
-        $headers = implode("\n", $http_response_header ?? []);
+        $responseHeaders = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : ($http_response_header ?? []);
+        $headers = implode("\n", $responseHeaders);
         $data = json_decode((string) $body, true);
 
         $this->assertStringContainsString('X-PHP-SAPI: fpm-fcgi', $headers);

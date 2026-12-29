@@ -44,6 +44,7 @@
             "options": {
                 "versions": {
                     "markxp/auto-meta-description": "1.0.0",
+                    "markxp/env-smtp-mailer": "1.0.0",
                     "markxp/http-103-early-hints": "1.0.0",
                     "markxp/iap-auth-shield": "1.1.0",
                     "markxp/modern-site-icons": "1.0.0",
@@ -71,6 +72,7 @@
         "symfony/http-client": "^8.0",
         "open-telemetry/transport-grpc": "^1.1",
         "markxp/auto-meta-description": "^1.0",
+        "markxp/env-smtp-mailer": "^1.0",
         "markxp/http-103-early-hints": "^1.0",
         "markxp/iap-auth-shield": "^1.1",
         "markxp/modern-site-icons": "^1.0",
@@ -127,26 +129,26 @@
         ],
         "test:plugins": [
             "@putenv OTEL_PHP_DISABLED_INSTRUMENTATIONS=all",
-            "bash -c 'set -e; shopt -s nullglob; for dir in health/ custom-plugins/*/ custom-themes/*/; do if [ -f \"${dir}phpunit.xml.dist\" ]; then echo \"==> Testing ${dir}\"; composer --working-dir=\"$dir\" test; fi; done'"
+            "bash -c 'set -euo pipefail; shopt -s nullglob; ROOT=\"$PWD\"; TMP=\"$(mktemp -d)\"; trap \"rm -rf \\\"$TMP\\\"\" EXIT; DIRS=(); PIDS=(); for dir in health/ custom-plugins/*/ custom-themes/*/; do if [ -f \"${dir}phpunit.xml.dist\" ]; then idx=${#DIRS[@]}; DIRS+=(\"$dir\"); (cd \"$dir\" && if [ -x vendor/bin/phpunit ]; then php vendor/bin/phpunit; else php \"${ROOT}/vendor/bin/phpunit\"; fi) >\"${TMP}/${idx}.log\" 2>&1 & PIDS+=($!); fi; done; FAILED=0; for idx in \"${!DIRS[@]}\"; do echo \"==> Testing ${DIRS[$idx]}\"; rc=0; wait \"${PIDS[$idx]}\" || rc=$?; cat \"${TMP}/${idx}.log\"; if [ \"$rc\" -ne 0 ]; then FAILED=1; fi; done; exit \"$FAILED\"'"
         ],
         "test:plugin": [
             "@putenv OTEL_PHP_DISABLED_INSTRUMENTATIONS=all",
             "bash -c 'TARGET=\"$1\"; shift || true; if [ -d \"custom-plugins/${TARGET}\" ]; then DIR=\"custom-plugins/${TARGET}\"; elif [ -d \"custom-themes/${TARGET}\" ]; then DIR=\"custom-themes/${TARGET}\"; elif [ -d \"${TARGET}\" ]; then DIR=\"${TARGET}\"; else echo \"Unknown plugin/theme: ${TARGET}\" >&2; exit 1; fi; composer --working-dir=\"$DIR\" test -- \"$@\"' --"
         ],
         "test:container": [
-            "docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v $(pwd):/workspace:z -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/phpunit || docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v $(pwd):/workspace -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/phpunit"
+            "bash -c 'docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace:z\" -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/phpunit \"$@\"; rc=$?; if [ \"$rc\" -eq 125 ]; then docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace\" -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/phpunit \"$@\"; rc=$?; fi; exit \"$rc\"' --"
         ],
         "test:plugins:container": [
-            "docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v $(pwd):/workspace:z -w /workspace mirror.gcr.io/library/php:8.5.12-cli sh -c 'set -e; for dir in health/ custom-plugins/*/ custom-themes/*/; do if [ -f \"${dir}phpunit.xml.dist\" ]; then echo \"==> Testing ${dir}\"; (cd \"$dir\" && php /workspace/vendor/bin/phpunit); fi; done' || docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v $(pwd):/workspace -w /workspace mirror.gcr.io/library/php:8.5.12-cli sh -c 'set -e; for dir in health/ custom-plugins/*/ custom-themes/*/; do if [ -f \"${dir}phpunit.xml.dist\" ]; then echo \"==> Testing ${dir}\"; (cd \"$dir\" && php /workspace/vendor/bin/phpunit); fi; done'"
+            "bash -c 'CMD=\"set -eu; TMP=\\$(mktemp -d); trap \\\"rm -rf \\$TMP\\\" EXIT; i=0; for dir in health/ custom-plugins/*/ custom-themes/*/; do [ -f \\\"\\${dir}phpunit.xml.dist\\\" ] || continue; printf \\\"%s\\\\n\\\" \\\"\\$dir\\\" >\\\"\\$TMP/\\$i.dir\\\"; (cd \\\"\\$dir\\\" && php /workspace/vendor/bin/phpunit) >\\\"\\$TMP/\\$i.log\\\" 2>&1 & echo \\$! >\\\"\\$TMP/\\$i.pid\\\"; i=\\$((i+1)); done; failed=0; j=0; while [ \\$j -lt \\$i ]; do dir=\\$(cat \\\"\\$TMP/\\$j.dir\\\"); pid=\\$(cat \\\"\\$TMP/\\$j.pid\\\"); echo \\\"==> Testing \\$dir\\\"; rc=0; wait \\\"\\$pid\\\" || rc=\\$?; cat \\\"\\$TMP/\\$j.log\\\"; [ \\$rc -eq 0 ] || failed=1; j=\\$((j+1)); done; exit \\$failed\"; docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace:z\" -w /workspace mirror.gcr.io/library/php:8.5.12-cli sh -c \"$CMD\"; rc=$?; if [ \"$rc\" -eq 125 ]; then docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace\" -w /workspace mirror.gcr.io/library/php:8.5.12-cli sh -c \"$CMD\"; rc=$?; fi; exit \"$rc\"'"
         ],
         "test:plugin:container": [
             "bash -c 'TARGET=\"$1\"; shift || true; if [ -d \"custom-plugins/${TARGET}\" ]; then DIR=\"custom-plugins/${TARGET}\"; elif [ -d \"custom-themes/${TARGET}\" ]; then DIR=\"custom-themes/${TARGET}\"; elif [ -d \"${TARGET}\" ]; then DIR=\"${TARGET}\"; else echo \"Unknown plugin/theme: ${TARGET}\" >&2; exit 1; fi; composer --working-dir=\"$DIR\" test:container -- \"$@\"' --"
         ],
         "test:plugins:sapi": [
-            "bash -c 'set -e; shopt -s nullglob; for dir in custom-plugins/*/ custom-themes/*/; do if [ -f \"${dir}phpunit.sapi.xml.dist\" ]; then echo \"==> SAPI Testing ${dir}\"; composer --working-dir=\"$dir\" test:sapi; fi; done'"
+            "bash -c 'set -euo pipefail; shopt -s nullglob; TMP=\"$(mktemp -d)\"; trap \"rm -rf \\\"$TMP\\\"\" EXIT; DIRS=(); PIDS=(); for dir in custom-plugins/*/ custom-themes/*/; do if [ -f \"${dir}phpunit.sapi.xml.dist\" ]; then idx=${#DIRS[@]}; DIRS+=(\"$dir\"); (cd \"$dir\" && SAPI_NGINX_PORT=$((18100 + idx)) bash bin/test-sapi.sh) >\"${TMP}/${idx}.log\" 2>&1 & PIDS+=($!); fi; done; FAILED=0; for idx in \"${!DIRS[@]}\"; do echo \"==> SAPI Testing ${DIRS[$idx]}\"; rc=0; wait \"${PIDS[$idx]}\" || rc=$?; cat \"${TMP}/${idx}.log\"; if [ \"$rc\" -ne 0 ]; then FAILED=1; fi; done; exit \"$FAILED\"'"
         ],
         "test:plugins:sapi:container": [
-            "docker run --rm -v $(pwd):/workspace:z -w /workspace mirror.gcr.io/library/php:8.5.12-fpm-alpine sh -c 'set -e; apk add --no-cache nginx bash >/dev/null; for dir in custom-plugins/*/ custom-themes/*/; do if [ -f \"${dir}phpunit.sapi.xml.dist\" ]; then echo \"==> SAPI Testing ${dir}\"; (cd \"$dir\" && bash bin/test-sapi.sh); fi; done' || docker run --rm -v $(pwd):/workspace -w /workspace mirror.gcr.io/library/php:8.5.12-fpm-alpine sh -c 'set -e; apk add --no-cache nginx bash >/dev/null; for dir in custom-plugins/*/ custom-themes/*/; do if [ -f \"${dir}phpunit.sapi.xml.dist\" ]; then echo \"==> SAPI Testing ${dir}\"; (cd \"$dir\" && bash bin/test-sapi.sh); fi; done'"
+            "bash -c 'CMD=\"set -eu; apk add --no-cache nginx bash >/dev/null; TMP=\\$(mktemp -d); trap \\\"rm -rf \\$TMP\\\" EXIT; i=0; for dir in custom-plugins/*/ custom-themes/*/; do [ -f \\\"\\${dir}phpunit.sapi.xml.dist\\\" ] || continue; printf \\\"%s\\\\n\\\" \\\"\\$dir\\\" >\\\"\\$TMP/\\$i.dir\\\"; (cd \\\"\\$dir\\\" && SAPI_NGINX_PORT=\\$((18100 + i)) bash bin/test-sapi.sh) >\\\"\\$TMP/\\$i.log\\\" 2>&1 & echo \\$! >\\\"\\$TMP/\\$i.pid\\\"; i=\\$((i+1)); done; failed=0; j=0; while [ \\$j -lt \\$i ]; do dir=\\$(cat \\\"\\$TMP/\\$j.dir\\\"); pid=\\$(cat \\\"\\$TMP/\\$j.pid\\\"); echo \\\"==> SAPI Testing \\$dir\\\"; rc=0; wait \\\"\\$pid\\\" || rc=\\$?; cat \\\"\\$TMP/\\$j.log\\\"; [ \\$rc -eq 0 ] || failed=1; j=\\$((j+1)); done; exit \\$failed\"; docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace:z\" -w /workspace mirror.gcr.io/library/php:8.5.12-fpm-alpine sh -c \"$CMD\"; rc=$?; if [ \"$rc\" -eq 125 ]; then docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace\" -w /workspace mirror.gcr.io/library/php:8.5.12-fpm-alpine sh -c \"$CMD\"; rc=$?; fi; exit \"$rc\"'"
         ],
         "test:plugin:sapi": [
             "bash -c 'TARGET=\"$1\"; shift || true; if [ -d \"custom-plugins/${TARGET}\" ]; then DIR=\"custom-plugins/${TARGET}\"; elif [ -d \"custom-themes/${TARGET}\" ]; then DIR=\"custom-themes/${TARGET}\"; elif [ -d \"${TARGET}\" ]; then DIR=\"${TARGET}\"; else echo \"Unknown plugin/theme: ${TARGET}\" >&2; exit 1; fi; composer --working-dir=\"$DIR\" test:sapi -- \"$@\"' --"
@@ -165,14 +167,14 @@
             "pint --test"
         ],
         "lint:container": [
-            "docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v $(pwd):/workspace:z -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint --test || docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v $(pwd):/workspace -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint --test"
+            "bash -c 'docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace:z\" -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint --test \"$@\"; rc=$?; if [ \"$rc\" -eq 125 ]; then docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace\" -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint --test \"$@\"; rc=$?; fi; exit \"$rc\"' --"
         ],
         "lint:fix": [
             "@putenv OTEL_PHP_DISABLED_INSTRUMENTATIONS=all",
             "pint"
         ],
         "lint:fix:container": [
-            "docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v $(pwd):/workspace:z -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint || docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v $(pwd):/workspace -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint"
+            "bash -c 'docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace:z\" -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint \"$@\"; rc=$?; if [ \"$rc\" -eq 125 ]; then docker run --rm -e OTEL_PHP_DISABLED_INSTRUMENTATIONS=all -v \"$(pwd):/workspace\" -w /workspace mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint \"$@\"; rc=$?; fi; exit \"$rc\"' --"
         ],
         "clean": [
             "rm -rf vendor",
@@ -180,6 +182,7 @@
             "rm -rf web/app/plugins/google-site-kit",
             "rm -rf web/app/plugins/wp-stateless",
             "rm -rf web/app/plugins/auto-meta-description",
+            "rm -rf web/app/plugins/env-smtp-mailer",
             "rm -rf web/app/plugins/http-103-early-hints",
             "rm -rf web/app/plugins/iap-auth-shield",
             "rm -rf web/app/plugins/modern-site-icons",

@@ -17,6 +17,7 @@ DEFAULT_TIMESTAMP = "2026-01-01 00:00:00"
 
 ACTIVE_PLUGINS: list[str] = [
     "auto-meta-description/auto-meta-description.php",
+    "env-smtp-mailer/env-smtp-mailer.php",
     "http-103-early-hints/http-103-early-hints.php",
     "modern-site-icons/modern-site-icons.php",
     "remove-wp-default-link-header/remove-wp-default-link-header.php",

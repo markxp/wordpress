@@ -39,9 +39,10 @@ free_port() {
     php -r '$s = stream_socket_server("tcp://127.0.0.1:0"); $n = stream_socket_get_name($s, false); fclose($s); echo explode(":", $n)[1];'
 }
 
-FPM_PORT="$(free_port)"
-NGINX_PORT="$(free_port)"
+NGINX_PORT="${SAPI_NGINX_PORT:-$(free_port)}"
 WORK_DIR="$(mktemp -d)"
+chmod 755 "$WORK_DIR"
+FPM_SOCK="${WORK_DIR}/php-fpm.sock"
 
 cleanup() {
     if [[ -f "${WORK_DIR}/nginx.pid" ]]; then
@@ -74,7 +75,8 @@ daemonize = yes
 
 [www]
 ${FPM_USER_LINE}
-listen = 127.0.0.1:${FPM_PORT}
+listen = ${FPM_SOCK}
+listen.mode = 0666
 pm = static
 pm.max_children = 2
 clear_env = no
@@ -104,7 +106,7 @@ http {
         root ${PLUGIN_ROOT}/tests-sapi;
 
         location / {
-            fastcgi_pass 127.0.0.1:${FPM_PORT};
+            fastcgi_pass unix:${FPM_SOCK};
             fastcgi_param SCRIPT_FILENAME ${PLUGIN_ROOT}/tests-sapi/front-controller.php;
             fastcgi_param REQUEST_URI \$request_uri;
             fastcgi_param REQUEST_METHOD \$request_method;
@@ -124,11 +126,20 @@ EOF
 "$PHP_FPM_BIN" "${ROOT_FPM_FLAGS[@]}" -y "${WORK_DIR}/php-fpm.conf"
 "$NGINX_BIN" -c "${WORK_DIR}/nginx.conf"
 
-for _ in $(seq 1 30); do
+HTTP_READY=0
+for _ in $(seq 1 60); do
     if php -r '$r = @file_get_contents($argv[1]); exit($r === false ? 1 : 0);' "http://127.0.0.1:${NGINX_PORT}/?sapi_health=1"; then
+        HTTP_READY=1
         break
     fi
-    sleep 0.1
+    sleep 0.05
 done
+
+if [[ "$HTTP_READY" -ne 1 ]]; then
+    echo "ERROR: Plugin SAPI stack (http://127.0.0.1:${NGINX_PORT}) did not become ready within 3s." >&2
+    [[ -f "${WORK_DIR}/php-fpm.log" ]] && { echo "=== php-fpm.log ===" >&2; cat "${WORK_DIR}/php-fpm.log" >&2; }
+    [[ -f "${WORK_DIR}/nginx-error.log" ]] && { echo "=== nginx-error.log ===" >&2; cat "${WORK_DIR}/nginx-error.log" >&2; }
+    exit 1
+fi
 
 SAPI_BASE_URL="http://127.0.0.1:${NGINX_PORT}" php "$PHPUNIT_BIN" -c "${PLUGIN_ROOT}/phpunit.sapi.xml.dist" "$@"

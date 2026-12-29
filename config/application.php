@@ -69,6 +69,19 @@ $config_key_groups = [
         'IAP_AUTH_ENABLED',
         'IAP_AUDIENCE',
     ],
+    'env-smtp-mailer' => [
+        'SMTP_ENABLED',
+        'SMTP_HOST',
+        'SMTP_PORT',
+        'SMTP_ENCRYPTION',
+        'SMTP_AUTH',
+        'SMTP_USERNAME',
+        'SMTP_PASSWORD',
+        'SMTP_FROM',
+        'SMTP_FROM_NAME',
+        'SMTP_HOSTNAME',
+        'SMTP_TIMEOUT',
+    ],
     'wp-stateless' => [
         'WP_STATELESS_MEDIA_JSON_KEY',
     ],
@@ -202,6 +215,55 @@ if (env('IAP_AUTH_ENABLED') !== null) {
 if (env('IAP_AUDIENCE')) {
     Config::define('IAP_AUDIENCE', env('IAP_AUDIENCE'));
 }
+
+/**
+ * Environment-Driven SMTP Mailer Settings
+ */
+$smtp_enabled = env('SMTP_ENABLED');
+if ($smtp_enabled !== null && (!is_string($smtp_enabled) || trim($smtp_enabled) !== '')) {
+    Config::define('SMTP_ENABLED', filter_var($smtp_enabled, FILTER_VALIDATE_BOOLEAN));
+}
+$smtp_auth = env('SMTP_AUTH');
+if ($smtp_auth !== null && (!is_string($smtp_auth) || trim($smtp_auth) !== '')) {
+    Config::define('SMTP_AUTH', filter_var($smtp_auth, FILTER_VALIDATE_BOOLEAN));
+}
+foreach (['SMTP_PORT', 'SMTP_TIMEOUT'] as $smtp_int_key) {
+    $smtp_int_val = env($smtp_int_key);
+    if (is_int($smtp_int_val) || (is_string($smtp_int_val) && filter_var($smtp_int_val, FILTER_VALIDATE_INT) !== false)) {
+        Config::define($smtp_int_key, (int) $smtp_int_val);
+    }
+}
+foreach (['SMTP_HOST', 'SMTP_ENCRYPTION', 'SMTP_FROM', 'SMTP_FROM_NAME', 'SMTP_HOSTNAME'] as $smtp_str_key) {
+    $smtp_str_val = env($smtp_str_key);
+    if ($smtp_str_val !== null && $smtp_str_val !== '') {
+        Config::define(
+            $smtp_str_key,
+            is_bool($smtp_str_val) ? ($smtp_str_val ? 'true' : 'false') : (string) $smtp_str_val
+        );
+    }
+}
+// Read SMTP credentials verbatim from $_ENV (already hydrated from $_SERVER) so oscarotero/env
+// never strips leading zeros, quotes, or alters case on numeric/boolean-like passwords.
+foreach (['SMTP_USERNAME', 'SMTP_PASSWORD'] as $smtp_secret_key) {
+    if (array_key_exists($smtp_secret_key, $_ENV) && is_scalar($_ENV[$smtp_secret_key])) {
+        $smtp_secret_val = is_bool($_ENV[$smtp_secret_key])
+            ? ($_ENV[$smtp_secret_key] ? 'true' : 'false')
+            : (string) $_ENV[$smtp_secret_key];
+        if ($smtp_secret_val !== '') {
+            Config::define($smtp_secret_key, $smtp_secret_val);
+        }
+    }
+}
+unset(
+    $smtp_enabled,
+    $smtp_auth,
+    $smtp_int_key,
+    $smtp_int_val,
+    $smtp_str_key,
+    $smtp_str_val,
+    $smtp_secret_key,
+    $smtp_secret_val
+);
 
 /**
  * WP-Stateless Configuration
