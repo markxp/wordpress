@@ -39,9 +39,10 @@ free_port() {
     php -r '$s = stream_socket_server("tcp://127.0.0.1:0"); $n = stream_socket_get_name($s, false); fclose($s); echo explode(":", $n)[1];'
 }
 
-FPM_PORT="$(free_port)"
-NGINX_PORT="$(free_port)"
+NGINX_PORT="${SAPI_NGINX_PORT:-$(free_port)}"
 WORK_DIR="$(mktemp -d)"
+chmod 755 "$WORK_DIR"
+FPM_SOCK="${WORK_DIR}/php-fpm.sock"
 
 cleanup() {
     if [[ -f "${WORK_DIR}/nginx.pid" ]]; then
@@ -74,7 +75,8 @@ daemonize = yes
 
 [www]
 ${FPM_USER_LINE}
-listen = 127.0.0.1:${FPM_PORT}
+listen = ${FPM_SOCK}
+listen.mode = 0666
 pm = static
 pm.max_children = 2
 clear_env = no
@@ -104,7 +106,7 @@ http {
         root ${PLUGIN_ROOT}/tests-sapi;
 
         location / {
-            fastcgi_pass 127.0.0.1:${FPM_PORT};
+            fastcgi_pass unix:${FPM_SOCK};
             fastcgi_param SCRIPT_FILENAME ${PLUGIN_ROOT}/tests-sapi/front-controller.php;
             fastcgi_param REQUEST_URI \$request_uri;
             fastcgi_param REQUEST_METHOD \$request_method;
