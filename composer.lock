@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "01fd1fd591f68934096eb94296eb7197",
+    "content-hash": "a4f4c338dfeabbec0ca727b05c6dd01a",
     "packages": [
         {
             "name": "brick/math",
@@ -589,7 +589,7 @@
             "dist": {
                 "type": "path",
                 "url": "custom-plugins/auto-meta-description",
-                "reference": "fd3e6d3ac6a5a9292f6e6589db2b9d3a64ed0568"
+                "reference": "b564ec59920bd2923a7fac08ab65523e175fc1a0"
             },
             "require": {
                 "php": ">=8.5"
@@ -654,12 +654,82 @@
             }
         },
         {
+            "name": "markxp/env-smtp-mailer",
+            "version": "1.0.0",
+            "dist": {
+                "type": "path",
+                "url": "custom-plugins/env-smtp-mailer",
+                "reference": "b3ecc93dad1397dfbc359bcf1ae890f83a69b5e7"
+            },
+            "require": {
+                "php": ">=8.4"
+            },
+            "require-dev": {
+                "brain/monkey": "^2.6",
+                "laravel/pint": "^1.27",
+                "mockery/mockery": "^1.6",
+                "phpunit/phpunit": "^13"
+            },
+            "type": "wordpress-plugin",
+            "autoload": {
+                "psr-4": {
+                    "EnvSmtpMailer\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "EnvSmtpMailer\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "bash -c 'if [ -x vendor/bin/phpunit ]; then vendor/bin/phpunit \"$@\"; else ../../vendor/bin/phpunit \"$@\"; fi' --"
+                ],
+                "test:container": [
+                    "bash -c 'if [ -x vendor/bin/phpunit ]; then docker run --rm -v \"$(pwd):/plugin:z\" -w /plugin mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/phpunit \"$@\" || docker run --rm -v \"$(pwd):/plugin\" -w /plugin mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/phpunit \"$@\"; else ROOT=\"$(cd ../.. && pwd)\" && REL=\"${PWD#${ROOT}/}\" && (docker run --rm -v \"${ROOT}:/workspace:z\" -w \"/workspace/${REL}\" mirror.gcr.io/library/php:8.5.12-cli php /workspace/vendor/bin/phpunit \"$@\" || docker run --rm -v \"${ROOT}:/workspace\" -w \"/workspace/${REL}\" mirror.gcr.io/library/php:8.5.12-cli php /workspace/vendor/bin/phpunit \"$@\"); fi' --"
+                ],
+                "lint": [
+                    "bash -c 'if [ -x vendor/bin/pint ]; then vendor/bin/pint --test \"$@\"; else ../../vendor/bin/pint --test \"$@\"; fi' --"
+                ],
+                "lint:container": [
+                    "bash -c 'if [ -x vendor/bin/pint ]; then docker run --rm -v \"$(pwd):/plugin:z\" -w /plugin mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint --test \"$@\" || docker run --rm -v \"$(pwd):/plugin\" -w /plugin mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint --test \"$@\"; else ROOT=\"$(cd ../.. && pwd)\" && REL=\"${PWD#${ROOT}/}\" && (docker run --rm -v \"${ROOT}:/workspace:z\" -w \"/workspace/${REL}\" mirror.gcr.io/library/php:8.5.12-cli php /workspace/vendor/bin/pint --test \"$@\" || docker run --rm -v \"${ROOT}:/workspace\" -w \"/workspace/${REL}\" mirror.gcr.io/library/php:8.5.12-cli php /workspace/vendor/bin/pint --test \"$@\"); fi' --"
+                ],
+                "lint:fix": [
+                    "bash -c 'if [ -x vendor/bin/pint ]; then vendor/bin/pint \"$@\"; else ../../vendor/bin/pint \"$@\"; fi' --"
+                ],
+                "lint:fix:container": [
+                    "bash -c 'if [ -x vendor/bin/pint ]; then docker run --rm -v \"$(pwd):/plugin:z\" -w /plugin mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint \"$@\" || docker run --rm -v \"$(pwd):/plugin\" -w /plugin mirror.gcr.io/library/php:8.5.12-cli php vendor/bin/pint \"$@\"; else ROOT=\"$(cd ../.. && pwd)\" && REL=\"${PWD#${ROOT}/}\" && (docker run --rm -v \"${ROOT}:/workspace:z\" -w \"/workspace/${REL}\" mirror.gcr.io/library/php:8.5.12-cli php /workspace/vendor/bin/pint \"$@\" || docker run --rm -v \"${ROOT}:/workspace\" -w \"/workspace/${REL}\" mirror.gcr.io/library/php:8.5.12-cli php /workspace/vendor/bin/pint \"$@\"); fi' --"
+                ],
+                "build:dist": [
+                    "bash bin/build-dist.sh"
+                ],
+                "test:sapi": [
+                    "bash bin/test-sapi.sh"
+                ],
+                "test:sapi:container": [
+                    "bash -c 'ROOT=\"$(cd ../.. && pwd)\" && REL=\"${PWD#${ROOT}/}\" && (docker run --rm -v \"${ROOT}:/workspace:z\" -w \"/workspace/${REL}\" mirror.gcr.io/library/php:8.5.12-fpm-alpine sh -c \"apk add --no-cache nginx bash >/dev/null && bash bin/test-sapi.sh $1\" || docker run --rm -v \"${ROOT}:/workspace\" -w \"/workspace/${REL}\" mirror.gcr.io/library/php:8.5.12-fpm-alpine sh -c \"apk add --no-cache nginx bash >/dev/null && bash bin/test-sapi.sh $1\")' --"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "markxp"
+                }
+            ],
+            "description": "Zero-dependency, environment-driven SMTP transport for WordPress wp_mail() controlled by PHP constants or environment variables.",
+            "transport-options": {
+                "relative": true
+            }
+        },
+        {
             "name": "markxp/http-103-early-hints",
             "version": "1.0.0",
             "dist": {
                 "type": "path",
                 "url": "custom-plugins/http-103-early-hints",
-                "reference": "26c21e338c42cea10e34e0475ab3b65e371e8374"
+                "reference": "a8bf0aa876f02bb641fca14ace037ef6feb7fef7"
             },
             "require": {
                 "php": ">=8.5"
@@ -729,7 +799,7 @@
             "dist": {
                 "type": "path",
                 "url": "custom-plugins/iap-auth-shield",
-                "reference": "90397d6b3aa9343607fdeddbaa072f27a666ca6f"
+                "reference": "e607d30d9d869fdf69f14c8f221603c5de4612be"
             },
             "require": {
                 "firebase/php-jwt": "^7.0",
@@ -814,7 +884,7 @@
             "dist": {
                 "type": "path",
                 "url": "custom-plugins/modern-site-icons",
-                "reference": "638825bbdd16bb408c250ab201e4f452a11045f5"
+                "reference": "21ca7ee07caca2891bb519c8a9774a58e66bba67"
             },
             "require": {
                 "php": ">=8.5"
@@ -884,7 +954,7 @@
             "dist": {
                 "type": "path",
                 "url": "custom-plugins/remove-wp-default-link-header",
-                "reference": "7649ff6edbd6402bb48a4c8f90f75b4368a067e3"
+                "reference": "11c5e61119c3c9c74fce889dd65ed3019eec0353"
             },
             "require": {
                 "php": ">=8.5"
@@ -954,7 +1024,7 @@
             "dist": {
                 "type": "path",
                 "url": "custom-plugins/security-hardening",
-                "reference": "5dc24609c7f422668fb3684ba9137fe982245bc3"
+                "reference": "f13d1806e65645438893db92af3abdcba2feb1c2"
             },
             "require": {
                 "php": ">=8.5"
