@@ -124,11 +124,20 @@ EOF
 "$PHP_FPM_BIN" "${ROOT_FPM_FLAGS[@]}" -y "${WORK_DIR}/php-fpm.conf"
 "$NGINX_BIN" -c "${WORK_DIR}/nginx.conf"
 
-for _ in $(seq 1 30); do
+HTTP_READY=0
+for _ in $(seq 1 60); do
     if php -r '$r = @file_get_contents($argv[1]); exit($r === false ? 1 : 0);' "http://127.0.0.1:${NGINX_PORT}/?sapi_health=1"; then
+        HTTP_READY=1
         break
     fi
-    sleep 0.1
+    sleep 0.05
 done
+
+if [[ "$HTTP_READY" -ne 1 ]]; then
+    echo "ERROR: Plugin SAPI stack (http://127.0.0.1:${NGINX_PORT}) did not become ready within 3s." >&2
+    [[ -f "${WORK_DIR}/php-fpm.log" ]] && { echo "=== php-fpm.log ===" >&2; cat "${WORK_DIR}/php-fpm.log" >&2; }
+    [[ -f "${WORK_DIR}/nginx-error.log" ]] && { echo "=== nginx-error.log ===" >&2; cat "${WORK_DIR}/nginx-error.log" >&2; }
+    exit 1
+fi
 
 SAPI_BASE_URL="http://127.0.0.1:${NGINX_PORT}" php "$PHPUNIT_BIN" -c "${PLUGIN_ROOT}/phpunit.sapi.xml.dist" "$@"

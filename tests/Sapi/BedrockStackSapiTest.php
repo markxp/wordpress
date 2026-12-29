@@ -46,6 +46,19 @@ class BedrockStackSapiTest extends TestCase
         $this->assertStringContainsString('<meta name="description"', $body);
     }
 
+    public function test_public_rest_posts_endpoint_remains_accessible_and_feeds_are_blocked(): void
+    {
+        [$postsStatus, , $postsBody] = $this->request('/wp-json/wp/v2/posts');
+        $this->assertSame(200, $postsStatus, $postsBody);
+        $posts = json_decode($postsBody, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($posts);
+        $this->assertNotEmpty($posts);
+        $this->assertSame('Hello World', $posts[0]['title']['rendered'] ?? null);
+
+        [$feedStatus] = $this->request('/feed/');
+        $this->assertSame(404, $feedStatus);
+    }
+
     public function test_security_hardening_blocks_anonymous_rest_users_endpoint(): void
     {
         [$status] = $this->request('/wp-json/wp/v2/users');
