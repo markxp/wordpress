@@ -730,4 +730,321 @@ class ApplicationConfigTest extends TestCase
         $this->assertTrue($result['env']['OTEL_EXPORTER_OTLP_ENDPOINT']);
         $this->assertTrue($result['server']['OTEL_EXPORTER_OTLP_ENDPOINT']);
     }
+
+    #[DataProvider('variablesOrderProvider')]
+    public function test_maps_smtp_env_vars_with_typed_constants_and_scrubs_superglobals(
+        string $variablesOrder
+    ): void {
+        $smtpKeys = [
+            'SMTP_ENABLED',
+            'SMTP_HOST',
+            'SMTP_PORT',
+            'SMTP_ENCRYPTION',
+            'SMTP_AUTH',
+            'SMTP_USERNAME',
+            'SMTP_PASSWORD',
+            'SMTP_FROM',
+            'SMTP_FROM_NAME',
+            'SMTP_HOSTNAME',
+            'SMTP_TIMEOUT',
+        ];
+
+        $result = $this->evaluateApplicationConfig(
+            envVars: [
+                'SMTP_ENABLED' => 'true',
+                'SMTP_HOST' => 'smtp.example.com',
+                'SMTP_PORT' => '587',
+                'SMTP_ENCRYPTION' => 'tls',
+                'SMTP_AUTH' => 'true',
+                'SMTP_USERNAME' => 'mailer@example.com',
+                'SMTP_PASSWORD' => 's3cr3t-pass',
+                'SMTP_FROM' => 'noreply@example.com',
+                'SMTP_FROM_NAME' => 'Example Site',
+                'SMTP_HOSTNAME' => 'www.example.com',
+                'SMTP_TIMEOUT' => '20',
+            ],
+            inspectConstants: $smtpKeys,
+            inspectSuperglobalKeys: $smtpKeys,
+            variablesOrder: $variablesOrder
+        );
+
+        $this->assertSame(
+            ['defined' => true, 'value' => true, 'type' => 'bool'],
+            $result['constants']['SMTP_ENABLED']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'smtp.example.com', 'type' => 'string'],
+            $result['constants']['SMTP_HOST']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 587, 'type' => 'int'],
+            $result['constants']['SMTP_PORT']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'tls', 'type' => 'string'],
+            $result['constants']['SMTP_ENCRYPTION']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => true, 'type' => 'bool'],
+            $result['constants']['SMTP_AUTH']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'mailer@example.com', 'type' => 'string'],
+            $result['constants']['SMTP_USERNAME']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 's3cr3t-pass', 'type' => 'string'],
+            $result['constants']['SMTP_PASSWORD']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'noreply@example.com', 'type' => 'string'],
+            $result['constants']['SMTP_FROM']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'Example Site', 'type' => 'string'],
+            $result['constants']['SMTP_FROM_NAME']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'www.example.com', 'type' => 'string'],
+            $result['constants']['SMTP_HOSTNAME']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 20, 'type' => 'int'],
+            $result['constants']['SMTP_TIMEOUT']
+        );
+
+        foreach ($smtpKeys as $key) {
+            $this->assertFalse($result['env'][$key], "Expected {$key} to be scrubbed from \$_ENV.");
+            $this->assertFalse($result['server'][$key], "Expected {$key} to be scrubbed from \$_SERVER.");
+        }
+    }
+
+    #[DataProvider('variablesOrderProvider')]
+    public function test_skips_empty_and_invalid_smtp_values_and_preserves_false_booleans(
+        string $variablesOrder
+    ): void {
+        $result = $this->evaluateApplicationConfig(
+            envVars: [
+                'SMTP_ENABLED' => 'false',
+                'SMTP_AUTH' => 'false',
+                'SMTP_HOST' => '',
+                'SMTP_PORT' => 'not-an-int',
+                'SMTP_ENCRYPTION' => 'null',
+                'SMTP_USERNAME' => '',
+                'SMTP_PASSWORD' => '',
+                'SMTP_FROM' => '',
+                'SMTP_FROM_NAME' => '',
+                'SMTP_HOSTNAME' => '',
+                'SMTP_TIMEOUT' => '',
+            ],
+            inspectConstants: [
+                'SMTP_ENABLED',
+                'SMTP_AUTH',
+                'SMTP_HOST',
+                'SMTP_PORT',
+                'SMTP_ENCRYPTION',
+                'SMTP_USERNAME',
+                'SMTP_PASSWORD',
+                'SMTP_FROM',
+                'SMTP_FROM_NAME',
+                'SMTP_HOSTNAME',
+                'SMTP_TIMEOUT',
+            ],
+            variablesOrder: $variablesOrder
+        );
+
+        $this->assertSame(
+            ['defined' => true, 'value' => false, 'type' => 'bool'],
+            $result['constants']['SMTP_ENABLED']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => false, 'type' => 'bool'],
+            $result['constants']['SMTP_AUTH']
+        );
+
+        foreach (
+            [
+                'SMTP_HOST',
+                'SMTP_PORT',
+                'SMTP_ENCRYPTION',
+                'SMTP_USERNAME',
+                'SMTP_PASSWORD',
+                'SMTP_FROM',
+                'SMTP_FROM_NAME',
+                'SMTP_HOSTNAME',
+                'SMTP_TIMEOUT',
+            ] as $undefinedKey
+        ) {
+            $this->assertFalse(
+                $result['constants'][$undefinedKey]['defined'],
+                "Expected {$undefinedKey} to remain undefined."
+            );
+        }
+    }
+
+    #[DataProvider('variablesOrderProvider')]
+    public function test_container_smtp_env_overrides_dotenv_and_scrubs_secrets(
+        string $variablesOrder
+    ): void {
+        $dotenv = implode("\n", [
+            'WP_ENV=production',
+            'WP_HOME=https://dotenv.example.com',
+            'DB_NAME=dotenv_db',
+            'DB_USER=dotenv_user',
+            'DB_PASSWORD=dotenv_secret',
+            'SMTP_ENABLED=false',
+            'SMTP_HOST=dotenv-smtp.example.com',
+            'SMTP_PORT=2525',
+            'SMTP_ENCRYPTION=none',
+            'SMTP_USERNAME=dotenv-user@example.com',
+            'SMTP_PASSWORD=dotenv-smtp-secret',
+        ]) . "\n";
+
+        $result = $this->evaluateApplicationConfig(
+            envVars: [
+                'SMTP_ENABLED' => 'true',
+                'SMTP_HOST' => 'container-smtp.example.com',
+                'SMTP_PORT' => '587',
+                'SMTP_ENCRYPTION' => 'tls',
+                'SMTP_PASSWORD' => 'container-smtp-secret',
+            ],
+            inspectConstants: [
+                'SMTP_ENABLED',
+                'SMTP_HOST',
+                'SMTP_PORT',
+                'SMTP_ENCRYPTION',
+                'SMTP_USERNAME',
+                'SMTP_PASSWORD',
+            ],
+            inspectSuperglobalKeys: [
+                'SMTP_ENABLED',
+                'SMTP_HOST',
+                'SMTP_PORT',
+                'SMTP_ENCRYPTION',
+                'SMTP_USERNAME',
+                'SMTP_PASSWORD',
+            ],
+            variablesOrder: $variablesOrder,
+            dotenvContents: $dotenv,
+            includeBaseEnv: false
+        );
+
+        $this->assertSame(
+            ['defined' => true, 'value' => true, 'type' => 'bool'],
+            $result['constants']['SMTP_ENABLED']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'container-smtp.example.com', 'type' => 'string'],
+            $result['constants']['SMTP_HOST']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 587, 'type' => 'int'],
+            $result['constants']['SMTP_PORT']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'tls', 'type' => 'string'],
+            $result['constants']['SMTP_ENCRYPTION']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'dotenv-user@example.com', 'type' => 'string'],
+            $result['constants']['SMTP_USERNAME']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'container-smtp-secret', 'type' => 'string'],
+            $result['constants']['SMTP_PASSWORD']
+        );
+
+        foreach (
+            [
+                'SMTP_ENABLED',
+                'SMTP_HOST',
+                'SMTP_PORT',
+                'SMTP_ENCRYPTION',
+                'SMTP_USERNAME',
+                'SMTP_PASSWORD',
+            ] as $scrubbedKey
+        ) {
+            $this->assertFalse($result['env'][$scrubbedKey], "Expected {$scrubbedKey} to be scrubbed from \$_ENV.");
+            $this->assertFalse(
+                $result['server'][$scrubbedKey],
+                "Expected {$scrubbedKey} to be scrubbed from \$_SERVER."
+            );
+        }
+    }
+
+    #[DataProvider('variablesOrderProvider')]
+    public function test_preserves_verbatim_smtp_credentials_and_rejects_float_ints_and_blank_booleans(
+        string $variablesOrder
+    ): void {
+        $result = $this->evaluateApplicationConfig(
+            envVars: [
+                'SMTP_ENABLED' => '   ',
+                'SMTP_AUTH' => '1',
+                'SMTP_PORT' => '587.5',
+                'SMTP_TIMEOUT' => '15.5',
+                'SMTP_USERNAME' => '001234',
+                'SMTP_PASSWORD' => '00987654',
+            ],
+            inspectConstants: [
+                'SMTP_ENABLED',
+                'SMTP_AUTH',
+                'SMTP_PORT',
+                'SMTP_TIMEOUT',
+                'SMTP_USERNAME',
+                'SMTP_PASSWORD',
+            ],
+            inspectSuperglobalKeys: [
+                'SMTP_USERNAME',
+                'SMTP_PASSWORD',
+            ],
+            variablesOrder: $variablesOrder
+        );
+
+        $this->assertFalse($result['constants']['SMTP_ENABLED']['defined']);
+        $this->assertSame(
+            ['defined' => true, 'value' => true, 'type' => 'bool'],
+            $result['constants']['SMTP_AUTH']
+        );
+        $this->assertFalse($result['constants']['SMTP_PORT']['defined']);
+        $this->assertFalse($result['constants']['SMTP_TIMEOUT']['defined']);
+        $this->assertSame(
+            ['defined' => true, 'value' => '001234', 'type' => 'string'],
+            $result['constants']['SMTP_USERNAME']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => '00987654', 'type' => 'string'],
+            $result['constants']['SMTP_PASSWORD']
+        );
+        $this->assertFalse($result['env']['SMTP_USERNAME']);
+        $this->assertFalse($result['server']['SMTP_USERNAME']);
+        $this->assertFalse($result['env']['SMTP_PASSWORD']);
+        $this->assertFalse($result['server']['SMTP_PASSWORD']);
+
+        // Also verify boolean-like uppercase passwords and surrounding quotes stay untouched.
+        $specialResult = $this->evaluateApplicationConfig(
+            envVars: [
+                'SMTP_ENABLED' => '0',
+                'SMTP_PASSWORD' => 'TRUE',
+                'SMTP_USERNAME' => '"quoted-user"',
+            ],
+            inspectConstants: ['SMTP_ENABLED', 'SMTP_PASSWORD', 'SMTP_USERNAME'],
+            inspectSuperglobalKeys: ['SMTP_PASSWORD', 'SMTP_USERNAME'],
+            variablesOrder: $variablesOrder
+        );
+
+        $this->assertSame(
+            ['defined' => true, 'value' => false, 'type' => 'bool'],
+            $specialResult['constants']['SMTP_ENABLED']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => 'TRUE', 'type' => 'string'],
+            $specialResult['constants']['SMTP_PASSWORD']
+        );
+        $this->assertSame(
+            ['defined' => true, 'value' => '"quoted-user"', 'type' => 'string'],
+            $specialResult['constants']['SMTP_USERNAME']
+        );
+        $this->assertFalse($specialResult['env']['SMTP_PASSWORD']);
+        $this->assertFalse($specialResult['server']['SMTP_PASSWORD']);
+    }
 }
