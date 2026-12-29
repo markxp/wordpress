@@ -89,6 +89,40 @@ function esc_url(string $url): string
     return $url;
 }
 
+if (!class_exists('WP_Error')) {
+    class WP_Error
+    {
+        /** @var array<string, mixed> */
+        private array $data;
+
+        /**
+         * @param array<string, mixed>|string $data
+         */
+        public function __construct(private string $code = '', private string $message = '', array|string $data = '')
+        {
+            $this->data = is_array($data) ? $data : ['status' => $data];
+        }
+
+        public function get_error_code(): string
+        {
+            return $this->code;
+        }
+
+        public function get_error_message(): string
+        {
+            return $this->message;
+        }
+
+        /**
+         * @return array<string, mixed>
+         */
+        public function get_error_data(): array
+        {
+            return $this->data;
+        }
+    }
+}
+
 $scenario = (string) ($_GET['scenario'] ?? '');
 
 if ($scenario === 'dormant') {
@@ -130,7 +164,7 @@ if ($scenario === 'admin_status') {
     exit;
 }
 
-if ($scenario === 'active_send') {
+if (in_array($scenario, ['active_send', 'no_auth_send', 'auth_failure'], true)) {
     $smtpPort = (int) ($_GET['smtp_port'] ?? 0);
     if ($smtpPort < 1 || $smtpPort > 65535) {
         http_response_code(400);
@@ -153,13 +187,18 @@ if ($scenario === 'active_send') {
     $_ENV['SMTP_HOST'] = '127.0.0.1';
     $_ENV['SMTP_PORT'] = (string) $smtpPort;
     $_ENV['SMTP_ENCRYPTION'] = 'none';
-    $_ENV['SMTP_AUTH'] = 'true';
-    $_ENV['SMTP_USERNAME'] = 'sapi-user@example.test';
-    $_ENV['SMTP_PASSWORD'] = 'sapi-secret-pass';
     $_ENV['SMTP_FROM'] = 'noreply@example.test';
     $_ENV['SMTP_FROM_NAME'] = 'SAPI Mailer';
     $_ENV['SMTP_HOSTNAME'] = 'mail-client.example.test';
     $_ENV['SMTP_TIMEOUT'] = '5';
+
+    if ($scenario === 'no_auth_send') {
+        $_ENV['SMTP_AUTH'] = 'false';
+    } else {
+        $_ENV['SMTP_AUTH'] = 'true';
+        $_ENV['SMTP_USERNAME'] = 'sapi-user@example.test';
+        $_ENV['SMTP_PASSWORD'] = 'sapi-secret-pass';
+    }
 
     require_once dirname(__DIR__) . '/env-smtp-mailer.php';
 
@@ -172,6 +211,60 @@ if ($scenario === 'active_send') {
     $phpmailer->Body = 'Hello from Nginx + PHP-FPM SAPI test.';
 
     do_action('phpmailer_init', $phpmailer);
+
+    if ($scenario === 'auth_failure') {
+        $errorLogFile = tempnam(sys_get_temp_dir(), 'env-smtp-err-');
+        $prevErrorLog = ini_get('error_log');
+        if (is_string($errorLogFile)) {
+            ini_set('error_log', $errorLogFile);
+        }
+
+        $server535 = '';
+        $phpmailer->SMTPDebug = 2;
+        $phpmailer->Debugoutput = static function (string $str) use (&$server535): void {
+            if (str_contains($str, '535 ')) {
+                $server535 = trim($str);
+            }
+        };
+
+        $failed = false;
+        try {
+            $phpmailer->send();
+        } catch (\PHPMailer\PHPMailer\Exception $e) {
+            $failed = true;
+            $detail = trim($e->getMessage() . ' ' . $server535);
+            do_action(
+                'wp_mail_failed',
+                new WP_Error(
+                    'wp_mail_failed',
+                    $detail,
+                    [
+                        'to' => ['recipient@example.test', 'second@example.test'],
+                        'subject' => 'Secret Subject Line',
+                        'message' => 'Sensitive Message Body',
+                    ]
+                )
+            );
+        } finally {
+            if ($prevErrorLog !== false) {
+                ini_set('error_log', (string) $prevErrorLog);
+            }
+        }
+
+        $logged = is_string($errorLogFile) && is_file($errorLogFile) ? (string) file_get_contents($errorLogFile) : '';
+        if (is_string($errorLogFile)) {
+            @unlink($errorLogFile);
+        }
+
+        header('Content-Type: application/json');
+        echo json_encode([
+            'sapi' => PHP_SAPI,
+            'failed' => $failed,
+            'error_log' => $logged,
+        ], JSON_THROW_ON_ERROR);
+        exit;
+    }
+
     $sent = $phpmailer->send();
 
     header('Content-Type: application/json');

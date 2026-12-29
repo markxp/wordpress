@@ -4,16 +4,23 @@ declare(strict_types=1);
 
 /**
  * Isolated loopback mock ESMTP server for SAPI tests.
- * Usage: php mock-smtp-server.php <port-file> <transcript-file>
+ * Usage: php mock-smtp-server.php <port-file> <transcript-file> [--reject-auth]
  */
 
 if ($argc < 3) {
-    fwrite(STDERR, "Usage: php mock-smtp-server.php <port-file> <transcript-file>\n");
+    fwrite(STDERR, "Usage: php mock-smtp-server.php <port-file> <transcript-file> [--reject-auth]\n");
     exit(1);
 }
 
 $portFile = $argv[1];
 $transcriptFile = $argv[2];
+$rejectAuth = in_array('--reject-auth', array_slice($argv, 3), true);
+
+$writeAtomic = static function (string $path, string $contents): void {
+    $tmp = $path . '.tmp.' . getmypid();
+    file_put_contents($tmp, $contents);
+    rename($tmp, $path);
+};
 
 $server = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
 if ($server === false) {
@@ -25,7 +32,7 @@ $address = stream_socket_get_name($server, false);
 $parts = explode(':', (string) $address);
 $port = (int) end($parts);
 
-file_put_contents($portFile, (string) $port);
+$writeAtomic($portFile, (string) $port);
 
 $client = @stream_socket_accept($server, 10);
 if ($client === false) {
@@ -72,7 +79,11 @@ while (!feof($client)) {
     if ($authStep === 2) {
         $authCredentials['password'] = (string) base64_decode($trimmed, true);
         $authStep = 0;
-        fwrite($client, "235 2.7.0 Authentication successful\r\n");
+        if ($rejectAuth) {
+            fwrite($client, "535 5.7.8 Authentication failed for {$authCredentials['username']} token={$trimmed}\r\n");
+        } else {
+            fwrite($client, "235 2.7.0 Authentication successful\r\n");
+        }
         continue;
     }
 
@@ -82,7 +93,11 @@ while (!feof($client)) {
         $authCredentials['username'] = $authParts[1] ?? '';
         $authCredentials['password'] = $authParts[2] ?? '';
         $authStep = 0;
-        fwrite($client, "235 2.7.0 Authentication successful\r\n");
+        if ($rejectAuth) {
+            fwrite($client, "535 5.7.8 Authentication failed token={$trimmed}\r\n");
+        } else {
+            fwrite($client, "235 2.7.0 Authentication successful\r\n");
+        }
         continue;
     }
 
@@ -106,7 +121,11 @@ while (!feof($client)) {
             $authParts = explode("\0", $decoded);
             $authCredentials['username'] = $authParts[1] ?? '';
             $authCredentials['password'] = $authParts[2] ?? '';
-            fwrite($client, "235 2.7.0 Authentication successful\r\n");
+            if ($rejectAuth) {
+                fwrite($client, "535 5.7.8 Authentication failed token={$rest}\r\n");
+            } else {
+                fwrite($client, "235 2.7.0 Authentication successful\r\n");
+            }
         }
     } elseif (str_starts_with($upper, 'MAIL FROM:')) {
         fwrite($client, "250 2.1.0 OK\r\n");
@@ -128,7 +147,7 @@ while (!feof($client)) {
 fclose($client);
 fclose($server);
 
-file_put_contents(
+$writeAtomic(
     $transcriptFile,
     json_encode([
         'commands' => $commands,
