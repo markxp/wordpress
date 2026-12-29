@@ -271,10 +271,15 @@ jobs:
 
       - name: Install Nginx and PHP-FPM for SAPI tests
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq nginx-light
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          PKGS=(nginx-light)
           if ! command -v php-fpm >/dev/null 2>&1 && ! command -v php-fpm8.5 >/dev/null 2>&1 && [[ ! -x /usr/sbin/php-fpm8.5 ]]; then
-            sudo apt-get install -y -qq php8.5-fpm
+            PKGS+=(php8.5-fpm)
+          fi
+          if ! sudo apt-get install -y -qq --no-install-recommends -o Dpkg::Options::=--force-unsafe-io "${PKGS[@]}" 2>/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends -o Dpkg::Options::=--force-unsafe-io "${PKGS[@]}"
           fi
 
       - name: Run per-package SAPI tests (nginx + php-fpm)
@@ -293,13 +298,14 @@ jobs:
           MYSQL_USER: wordpress
           MYSQL_PASSWORD: wordpress_test_password
           MYSQL_ROOT_PASSWORD: root_test_password
+          MYSQL_INITDB_SKIP_TZINFO: '1'
         ports:
           - 3306:3306
         options: >-
           --health-cmd="mysqladmin ping -h 127.0.0.1 -P 3306 --protocol=TCP -u wordpress -pwordpress_test_password"
-          --health-interval=3s
-          --health-timeout=3s
-          --health-retries=20
+          --health-interval=1s
+          --health-timeout=2s
+          --health-retries=30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -329,13 +335,18 @@ jobs:
 
       - name: Install Nginx, MySQL client, and PHP-FPM for host SAPI tests
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-upgrade nginx-light
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          PKGS=(nginx-light)
           if ! command -v mysql >/dev/null 2>&1; then
-            sudo apt-get install -y -qq --no-install-recommends mysql-client-core
+            PKGS+=(mysql-client-core)
           fi
           if ! command -v php-fpm >/dev/null 2>&1 && ! command -v php-fpm8.5 >/dev/null 2>&1 && [[ ! -x /usr/sbin/php-fpm8.5 ]]; then
-            sudo apt-get install -y -qq php8.5-fpm
+            PKGS+=(php8.5-fpm)
+          fi
+          if ! sudo apt-get install -y -qq --no-install-recommends -o Dpkg::Options::=--force-unsafe-io "${PKGS[@]}" 2>/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends -o Dpkg::Options::=--force-unsafe-io "${PKGS[@]}"
           fi
 
       - name: Run host-native Bedrock WordPress SAPI tests

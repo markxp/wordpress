@@ -11,7 +11,10 @@ class SapiTest extends TestCase
     public function test_renders_site_icon_tags_over_nginx_and_php_fpm(): void
     {
         $body = file_get_contents(getenv('SAPI_BASE_URL') . '/');
-        $headers = implode("\n", $http_response_header ?? []);
+        $responseHeaders = function_exists('http_get_last_response_headers')
+            ? (http_get_last_response_headers() ?? [])
+            : ($http_response_header ?? []);
+        $headers = implode("\n", $responseHeaders);
 
         $this->assertStringContainsString('X-PHP-SAPI: fpm-fcgi', $headers);
         $this->assertStringContainsString('rel="icon"', (string) $body);

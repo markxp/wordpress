@@ -129,7 +129,7 @@ listen = 127.0.0.1:${FPM_PORT}
 pm = static
 pm.max_children = 4
 clear_env = no
-php_admin_value[variables_order] = EGPCS
+php_admin_value[variables_order] = GPCS
 env[DB_NAME] = "${DB_NAME}"
 env[DB_USER] = "${DB_USER}"
 env[DB_PASSWORD] = "${DB_PASSWORD}"
@@ -142,6 +142,7 @@ env[WP_HOME] = "${SITE_URL}"
 env[WP_SITEURL] = "${SITE_URL}/wp"
 env[DISABLE_WP_CRON] = "true"
 env[IAP_AUTH_ENABLED] = "false"
+env[SMTP_ENABLED] = "false"
 env[AUTH_KEY] = "sapi-test-auth-key"
 env[SECURE_AUTH_KEY] = "sapi-test-secure-auth-key"
 env[LOGGED_IN_KEY] = "sapi-test-logged-in-key"
@@ -243,7 +244,7 @@ http {
 }
 EOF
 
-"$PHP_FPM_BIN" "${ROOT_FPM_FLAGS[@]}" -d variables_order=EGPCS -y "${WORK_DIR}/php-fpm.conf"
+"$PHP_FPM_BIN" "${ROOT_FPM_FLAGS[@]}" -d variables_order=GPCS -y "${WORK_DIR}/php-fpm.conf"
 "$NGINX_BIN" -c "${WORK_DIR}/nginx.conf"
 
 HTTP_READY=0
