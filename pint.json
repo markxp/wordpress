@@ -5,7 +5,8 @@
         "vendor",
         "web/wp",
         "web/app/plugins",
-        "web/app/themes/twentytwentyfour"
+        "web/app/themes/twentytwentyfour",
+        "web/app/languages"
     ],
     "notPath": [
         "health/vendor",
