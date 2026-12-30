@@ -115,9 +115,11 @@
             ],
             "web/app/themes/{$name}/": [
                 "type:wordpress-theme"
-            ],
-            "web/app/languages/{$name}/": [
-                "type:wordpress-language"
+            ]
+        },
+        "dropin-paths": {
+            "web/app/languages/": [
+                "vendor:koodimonni-language"
             ]
         },
         "wordpress-install-dir": "web/wp"
@@ -179,6 +181,7 @@
         "clean": [
             "rm -rf vendor",
             "rm -rf web/wp",
+            "rm -rf web/app/languages",
             "rm -rf web/app/plugins/google-site-kit",
             "rm -rf web/app/plugins/wp-stateless",
             "rm -rf web/app/plugins/auto-meta-description",
